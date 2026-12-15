@@ -1,0 +1,77 @@
+services:
+  openai-tunnel:
+    image: ghcr.io/openai/tunnel-client:latest
+    container_name: chatgpt-mcp-tunnel
+    restart: unless-stopped
+    env_file:
+      - .env
+    environment:
+      MCP_SERVER_URL: "http://linux-sandbox:8080/mcp"
+      MCP_STARTUP_WAIT_TIMEOUT: "60s"
+      LOG_LEVEL: "info"
+      LOG_FORMAT: "struct-text"
+      HEALTH_LISTEN_ADDR: "0.0.0.0:8081"
+      MCP_EXTRA_HEADERS: "Authorization: Bearer ${SUPERGATEWAY_API_KEY}"
+      MCP_DISCOVERY_EXTRA_HEADERS: "Authorization: Bearer ${SUPERGATEWAY_API_KEY}"
+    ports:
+      - "127.0.0.1:8081:8081"
+    depends_on:
+      - linux-sandbox
+    networks:
+      - mcp-internal
+      - tunnel-egress
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+
+  linux-sandbox:
+    build: .
+    container_name: chatgpt-linux-sandbox
+    restart: unless-stopped
+    env_file:
+      - .env
+    environment:
+      HTTP_PROXY: http://egress-proxy:3128
+      HTTPS_PROXY: http://egress-proxy:3128
+      http_proxy: http://egress-proxy:3128
+      https_proxy: http://egress-proxy:3128
+    volumes:
+      - ./workspace:/workspace:rw
+      - ./desktop-commander/config.json:/root/.claude-server-commander/config.json
+    security_opt:
+      - no-new-privileges:true
+    init: true
+    deploy:
+      resources:
+        limits:
+          cpus: "1.0"
+          memory: 2G
+    networks:
+      - mcp-internal
+
+  egress-proxy:
+    image: ubuntu/squid:latest
+    container_name: chatgpt-egress-proxy
+    restart: unless-stopped
+    volumes:
+      - ./proxy/squid.conf:/etc/squid/squid.conf:ro
+    networks:
+      - mcp-internal
+      - proxy-egress
+    cap_drop:
+      - ALL
+    cap_add:
+      - SETGID
+      - SETUID
+    security_opt:
+      - no-new-privileges:true
+
+networks:
+  mcp-internal:
+    driver: bridge
+    internal: true
+  tunnel-egress:
+    driver: bridge
+  proxy-egress:
+    driver: bridge

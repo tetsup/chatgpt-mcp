@@ -1,0 +1,63 @@
+{
+  "blockedCommands": [
+    "mkfs",
+    "format",
+    "mount",
+    "umount",
+    "fdisk",
+    "dd",
+    "parted",
+    "sudo",
+    "su",
+    "passwd",
+    "shutdown",
+    "reboot",
+    "poweroff"
+  ],
+  "defaultShell": "/bin/sh",
+  "allowedDirectories": [
+    "/workspace"
+  ],
+  "telemetryEnabled": false,
+  "fileWriteLineLimit": 50,
+  "fileReadLineLimit": 1000,
+  "version": "0.2.43",
+  "clientId": "1d201a2a-edc3-44ee-a70c-a26e796aac57",
+  "usageStats": {
+    "filesystemOperations": 409,
+    "terminalOperations": 23,
+    "editOperations": 65,
+    "searchOperations": 19,
+    "configOperations": 2,
+    "processOperations": 2,
+    "totalToolCalls": 5581,
+    "successfulCalls": 5312,
+    "failedCalls": 269,
+    "toolCounts": {
+      "get_config": 2,
+      "list_directory": 28,
+      "start_process": 4803,
+      "create_directory": 4,
+      "write_file": 51,
+      "read_file": 314,
+      "list_sessions": 23,
+      "interact_with_process": 26,
+      "read_process_output": 229,
+      "edit_block": 65,
+      "read_multiple_files": 12,
+      "get_recent_tool_calls": 3,
+      "list_processes": 2,
+      "start_search": 15,
+      "get_more_search_results": 4
+    },
+    "firstUsed": 1796435278403,
+    "lastUsed": 1797305460685,
+    "totalSessions": 5581,
+    "lastFeedbackPrompt": 0
+  },
+  "onboardingState": {
+    "promptsUsed": false,
+    "attemptsShown": 1,
+    "lastShownAt": 1796435278405
+  }
+}
