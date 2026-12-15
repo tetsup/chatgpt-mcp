@@ -1,0 +1,24 @@
+{
+  "blockedCommands": [
+    "mkfs",
+    "format",
+    "mount",
+    "umount",
+    "fdisk",
+    "dd",
+    "parted",
+    "sudo",
+    "su",
+    "passwd",
+    "shutdown",
+    "reboot",
+    "poweroff"
+  ],
+  "defaultShell": "/bin/sh",
+  "allowedDirectories": [
+    "/workspace"
+  ],
+  "telemetryEnabled": false,
+  "fileWriteLineLimit": 50,
+  "fileReadLineLimit": 1000
+}
