@@ -67,6 +67,18 @@ services:
     security_opt:
       - no-new-privileges:true
 
+  command-center:
+    build: ./command-center
+    container_name: chatgpt-command-center
+    restart: unless-stopped
+    environment:
+      PORT: "8788"
+      DEMO_MODE: "true"
+    ports:
+      - "8788:8788"
+    networks:
+      - mcp-internal
+
 networks:
   mcp-internal:
     driver: bridge
