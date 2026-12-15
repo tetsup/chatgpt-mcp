@@ -32,6 +32,8 @@ services:
     env_file:
       - .env
     environment:
+      SUPERGATEWAY_API_KEY: ${SUPERGATEWAY_API_KEY}
+      GH_TOKEN: ${GH_TOKEN}
       HTTP_PROXY: http://egress-proxy:3128
       HTTPS_PROXY: http://egress-proxy:3128
       http_proxy: http://egress-proxy:3128
