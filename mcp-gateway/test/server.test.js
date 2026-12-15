@@ -1,0 +1,192 @@
+import assert from "node:assert/strict";
+import http from "node:http";
+import { after, before, test } from "node:test";
+import { createGatewayServer } from "../server.js";
+
+let upstream;
+let gateway;
+let baseUrl;
+const events = [];
+
+function listen(server) {
+  return new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+}
+
+function close(server) {
+  return new Promise((resolve, reject) =>
+    server.close((error) => (error ? reject(error) : resolve())),
+  );
+}
+
+before(async () => {
+  upstream = http.createServer(async (req, res) => {
+    if (req.method === "GET") {
+      res.writeHead(200, {
+        "content-type": "text/event-stream",
+        "x-forwarded-session": req.headers["mcp-session-id"] || "missing",
+      });
+      res.end(": connected\n\n");
+      return;
+    }
+    let body = "";
+    for await (const chunk of req) body += chunk;
+    if (req.url === "/healthz") {
+      res.writeHead(200).end("ok");
+      return;
+    }
+    if (req.method === "DELETE") {
+      res.writeHead(204).end();
+      return;
+    }
+    const message = JSON.parse(body);
+    if (message.params?.name === "fail_tool") {
+      res.writeHead(200, { "content-type": "application/json" });
+      res.end(
+        JSON.stringify({
+          jsonrpc: "2.0",
+          id: message.id,
+          error: { code: -1, message: "tool failed" },
+        }),
+      );
+      return;
+    }
+    if (req.headers.accept?.includes("text/event-stream")) {
+      res.writeHead(200, { "content-type": "text/event-stream" });
+      res.end(
+        `event: message\ndata: ${JSON.stringify({ jsonrpc: "2.0", id: message.id, result: { tools: [] } })}\n\n`,
+      );
+      return;
+    }
+    res.writeHead(200, { "content-type": "application/json" });
+    res.end(
+      JSON.stringify({ jsonrpc: "2.0", id: message.id, result: { tools: [] } }),
+    );
+  });
+  await listen(upstream);
+  gateway = createGatewayServer({
+    upstreamUrl: `http://127.0.0.1:${upstream.address().port}`,
+    apiKey: "test-secret",
+    publishEvent: (event) => events.push(event),
+  });
+  await listen(gateway);
+  baseUrl = `http://127.0.0.1:${gateway.address().port}`;
+});
+
+after(async () => {
+  await close(gateway);
+  await close(upstream);
+});
+
+test("health check does not require authentication", async () => {
+  const response = await fetch(`${baseUrl}/healthz`);
+  assert.equal(response.status, 200);
+  assert.deepEqual(await response.json(), { status: "ok" });
+});
+
+test("rejects requests without the configured bearer token", async () => {
+  const response = await fetch(`${baseUrl}/mcp`, { method: "POST" });
+  assert.equal(response.status, 401);
+});
+
+test("forwards MCP requests and emits method lifecycle events without arguments", async () => {
+  events.length = 0;
+  const request = {
+    jsonrpc: "2.0",
+    id: 42,
+    method: "tools/call",
+    params: { name: "read_file", arguments: { path: "/private/file" } },
+  };
+  const response = await fetch(`${baseUrl}/mcp`, {
+    method: "POST",
+    headers: {
+      authorization: "Bearer test-secret",
+      "content-type": "application/json",
+    },
+    body: JSON.stringify(request),
+  });
+  assert.equal(response.status, 200);
+  assert.deepEqual(await response.json(), {
+    jsonrpc: "2.0",
+    id: 42,
+    result: { tools: [] },
+  });
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.ok(events[1].durationMs >= 0);
+  assert.deepEqual(
+    events.map(({ tool, status }) => ({ tool, status })),
+    [
+      { tool: "read_file", status: "started" },
+      { tool: "read_file", status: "completed" },
+    ],
+  );
+  assert.equal(JSON.stringify(events).includes("/private/file"), false);
+});
+
+test("forwards MCP session headers and streaming POST responses", async () => {
+  const response = await fetch(`${baseUrl}/mcp`, {
+    method: "POST",
+    headers: {
+      authorization: "Bearer test-secret",
+      accept: "text/event-stream",
+      "content-type": "application/json",
+      "mcp-session-id": "session-123",
+    },
+    body: JSON.stringify({
+      jsonrpc: "2.0",
+      id: 44,
+      method: "tools/list",
+    }),
+  });
+  assert.equal(response.status, 200);
+  assert.equal(response.headers.get("content-type"), "text/event-stream");
+  assert.match(await response.text(), /"id":44/);
+});
+
+test("forwards MCP GET event streams and session headers", async () => {
+  const response = await fetch(`${baseUrl}/mcp`, {
+    headers: {
+      authorization: "Bearer test-secret",
+      accept: "text/event-stream",
+      "mcp-session-id": "session-123",
+    },
+  });
+  assert.equal(response.status, 200);
+  assert.equal(response.headers.get("content-type"), "text/event-stream");
+  assert.equal(response.headers.get("x-forwarded-session"), "session-123");
+  assert.equal(await response.text(), ": connected\n\n");
+});
+
+test("forwards MCP session termination requests", async () => {
+  const response = await fetch(`${baseUrl}/mcp`, {
+    method: "DELETE",
+    headers: {
+      authorization: "Bearer test-secret",
+      "mcp-session-id": "session-123",
+    },
+  });
+  assert.equal(response.status, 204);
+});
+
+test("marks JSON-RPC tool errors as failed", async () => {
+  events.length = 0;
+  const response = await fetch(`${baseUrl}/mcp`, {
+    method: "POST",
+    headers: {
+      authorization: "Bearer test-secret",
+      "content-type": "application/json",
+    },
+    body: JSON.stringify({
+      jsonrpc: "2.0",
+      id: 43,
+      method: "tools/call",
+      params: { name: "fail_tool", arguments: {} },
+    }),
+  });
+  assert.equal(response.status, 200);
+  await response.json();
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.deepEqual(
+    events.map(({ status }) => status),
+    ["started", "failed"],
+  );
+});

@@ -10,11 +10,11 @@ From the repository root:
 docker compose up -d --build command-center
 ```
 
-Open `http://<docker-host>:8788/` from a browser on the host or trusted LAN. The service is published on all host interfaces for phone access; do not expose it directly to the public Internet.
+Open `http://127.0.0.1:8788/` on the Docker host. The service is bound to loopback; use a trusted reverse proxy or an explicit SSH tunnel for remote access.
 
 ## Event ingestion
 
-The POC starts in demo mode and labels sample events as `demo-*`. Disable samples with `DEMO_MODE=false`. A future gateway can publish actual MCP and shell events to the same-origin endpoint:
+The Compose service disables demo events. The MCP Gateway posts observed protocol events to this endpoint. For manual testing, publish an event with:
 
 ```sh
 curl -X POST http://localhost:8788/api/events \
@@ -22,7 +22,7 @@ curl -X POST http://localhost:8788/api/events \
   -d '{"type":"shell","source":"commander","stream":"stdout","command":"go test ./...","message":"ok pkg/fuse"}'
 ```
 
-Accepted events are broadcast to connected browsers over SSE and retained in a bounded in-memory buffer (300 events). The endpoint is intentionally a small integration seam; this POC does not yet intercept Desktop Commander traffic or read its process sessions.
+Accepted events are broadcast to connected browsers over SSE and retained in a bounded in-memory buffer (300 events). The endpoint is an internal integration seam and is not exposed as a host port. The gateway records MCP method/tool lifecycle metadata without recording tool arguments or result contents. Shell output capture is not implemented yet.
 
 ## Endpoints
 
