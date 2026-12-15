@@ -40,7 +40,7 @@ services:
       https_proxy: http://egress-proxy:3128
     volumes:
       - ./workspace:/workspace:rw
-      - ./desktop-commander/config.json:/root/.claude-server-commander/config.json
+      - commander-config:/root/.claude-server-commander
     security_opt:
       - no-new-privileges:true
     init: true
@@ -107,3 +107,6 @@ networks:
     driver: bridge
   public:
     driver: bridge
+
+volumes:
+  commander-config:
