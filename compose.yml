@@ -75,9 +75,10 @@ services:
       PORT: "8788"
       DEMO_MODE: "true"
     ports:
-      - "8788:8788"
+      - "127.0.0.1:8788:8788"
     networks:
       - mcp-internal
+      - public
 
 networks:
   mcp-internal:
@@ -86,4 +87,6 @@ networks:
   tunnel-egress:
     driver: bridge
   proxy-egress:
+    driver: bridge
+  public:
     driver: bridge
