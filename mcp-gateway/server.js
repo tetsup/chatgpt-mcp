@@ -121,8 +121,8 @@ export function createGatewayServer({
       return;
     }
 
-    // Never derive the upstream authority from the untrusted request target.
-    const target = new URL(`/mcp${requestUrl.search}`, upstream);
+    // The upstream endpoint is fixed; never propagate the incoming request target.
+    const target = new URL("/mcp", upstream);
     const headers = {};
     for (const [name, value] of Object.entries(req.headers)) {
       if (

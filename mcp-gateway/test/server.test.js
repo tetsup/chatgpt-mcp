@@ -8,6 +8,7 @@ let gateway;
 let baseUrl;
 const events = [];
 let upstreamRequestCount = 0;
+let upstreamRequestTarget;
 
 function listen(server) {
   return new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
@@ -22,6 +23,7 @@ function close(server) {
 before(async () => {
   upstream = http.createServer(async (req, res) => {
     upstreamRequestCount += 1;
+    upstreamRequestTarget = req.url;
     if (req.method === "GET") {
       res.writeHead(200, {
         "content-type": "text/event-stream",
@@ -111,6 +113,29 @@ test(
       await new Promise((resolve) => response.on("end", resolve));
       assert.equal(upstreamRequestCount, beforeCount);
     }
+  },
+);
+
+test(
+  "forwards only the fixed upstream endpoint and drops incoming query strings",
+  async () => {
+    const beforeCount = upstreamRequestCount;
+    const response = await fetch(
+      `${baseUrl}/mcp?target=http%3A%2F%2F127.0.0.1%3A1%2Fadmin`,
+      {
+        method: "POST",
+        headers: {
+          authorization: "Bearer test-secret",
+          "content-type": "application/json",
+        },
+        body: JSON.stringify({ jsonrpc: "2.0", id: 45, method: "tools/list" }),
+      },
+    );
+
+    assert.equal(response.status, 200);
+    await response.json();
+    assert.equal(upstreamRequestCount, beforeCount + 1);
+    assert.equal(upstreamRequestTarget, "/mcp");
   },
 );
 
