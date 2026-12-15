@@ -7,6 +7,7 @@ let upstream;
 let gateway;
 let baseUrl;
 const events = [];
+let upstreamRequestCount = 0;
 
 function listen(server) {
   return new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
@@ -20,6 +21,7 @@ function close(server) {
 
 before(async () => {
   upstream = http.createServer(async (req, res) => {
+    upstreamRequestCount += 1;
     if (req.method === "GET") {
       res.writeHead(200, {
         "content-type": "text/event-stream",
@@ -82,6 +84,35 @@ test("health check does not require authentication", async () => {
   assert.equal(response.status, 200);
   assert.deepEqual(await response.json(), { status: "ok" });
 });
+
+test(
+  "rejects authority-form and absolute-form request targets without contacting upstream",
+  async () => {
+    for (const path of [
+      "//127.0.0.1:1/mcp",
+      "http://127.0.0.1:1/mcp",
+    ]) {
+      const beforeCount = upstreamRequestCount;
+      const response = await new Promise((resolve, reject) => {
+        const request = http.request(
+          baseUrl,
+          {
+            method: "POST",
+            path,
+            headers: { authorization: "Bearer test-secret" },
+          },
+          resolve,
+        );
+        request.on("error", reject);
+        request.end();
+      });
+      assert.equal(response.statusCode, 400);
+      response.resume();
+      await new Promise((resolve) => response.on("end", resolve));
+      assert.equal(upstreamRequestCount, beforeCount);
+    }
+  },
+);
 
 test("rejects requests without the configured bearer token", async () => {
   const response = await fetch(`${baseUrl}/mcp`, { method: "POST" });

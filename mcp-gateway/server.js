@@ -75,7 +75,31 @@ export function createGatewayServer({
   };
 
   return http.createServer((req, res) => {
-    const requestUrl = new URL(req.url || "/", "http://gateway.local");
+    const rawUrl = req.url || "/";
+    if (
+      !rawUrl.startsWith("/") ||
+      rawUrl.startsWith("//") ||
+      rawUrl.includes("\\")
+    ) {
+      res.writeHead(400, { "content-type": "application/json" });
+      res.end('{"error":"invalid request target"}');
+      return;
+    }
+
+    let requestUrl;
+    try {
+      requestUrl = new URL(rawUrl, "http://gateway.local");
+    } catch {
+      res.writeHead(400, { "content-type": "application/json" });
+      res.end('{"error":"invalid request target"}');
+      return;
+    }
+    if (requestUrl.origin !== "http://gateway.local") {
+      res.writeHead(400, { "content-type": "application/json" });
+      res.end('{"error":"invalid request target"}');
+      return;
+    }
+
     if (requestUrl.pathname === "/healthz") {
       res.writeHead(200, { "content-type": "application/json" });
       res.end('{"status":"ok"}');
@@ -97,7 +121,8 @@ export function createGatewayServer({
       return;
     }
 
-    const target = new URL(req.url || "/mcp", upstream);
+    // Never derive the upstream authority from the untrusted request target.
+    const target = new URL(`/mcp${requestUrl.search}`, upstream);
     const headers = {};
     for (const [name, value] of Object.entries(req.headers)) {
       if (
