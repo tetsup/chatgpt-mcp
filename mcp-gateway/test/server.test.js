@@ -227,6 +227,10 @@ test("forwards MCP requests and emits method lifecycle events without arguments"
   await new Promise((resolve) => setImmediate(resolve));
   assert.ok(events[1].durationMs >= 0);
   assert.deepEqual(
+    events.map(({ requestId }) => requestId),
+    [42, 42],
+  );
+  assert.deepEqual(
     events.map(({ tool, status }) => ({ tool, status })),
     [
       { tool: "read_file", status: "started" },
@@ -273,6 +277,9 @@ test("publishes real Desktop Commander output with the executed command", async 
   const completed = events.find((event) => event.status === "completed");
   assert.equal(output.callId, started.callId);
   assert.equal(completed.callId, started.callId);
+  assert.equal(started.requestId, 45);
+  assert.equal(output.requestId, 45);
+  assert.equal(completed.requestId, 45);
 
   await fetch(`${baseUrl}/mcp`, {
     method: "POST",
@@ -294,6 +301,7 @@ test("publishes real Desktop Commander output with the executed command", async 
     "cd /workspace/project-a/worktree-one && printf 'hello world'",
   );
   assert.equal(followup.workspacePath, "/workspace/project-a/worktree-one");
+  assert.equal(followup.requestId, 46);
   assert.equal(JSON.stringify(events).includes('"pid":123'), false);
 });
 
@@ -363,5 +371,9 @@ test("marks JSON-RPC tool errors as failed", async () => {
   assert.deepEqual(
     events.map(({ status }) => status),
     ["started", "failed"],
+  );
+  assert.deepEqual(
+    events.map(({ requestId }) => requestId),
+    [43, 43],
   );
 });

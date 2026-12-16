@@ -146,6 +146,7 @@ function emitProcessOutput(emit, description, message, processCommands) {
     command:
       description.command || processCommands.get(description.pid)?.command,
     callId: description.callId,
+    requestId: description.id ?? null,
     workspacePath:
       description.workspacePath ||
       processCommands.get(description.pid)?.workspacePath,
@@ -269,6 +270,7 @@ export function createGatewayServer({
               pending.delete(id);
               emit({
                 callId: description.callId,
+                requestId: description.id ?? null,
                 workspacePath: description.workspacePath,
                 tool: description.tool || description.method,
                 method: description.method,
@@ -293,6 +295,7 @@ export function createGatewayServer({
             emitProcessOutput(emit, description, message, processCommands);
             emit({
               callId: description.callId,
+              requestId: description.id ?? null,
               workspacePath: description.workspacePath,
               tool: description.tool || description.method,
               method: description.method,
@@ -306,6 +309,7 @@ export function createGatewayServer({
               pending.delete(id);
               emit({
                 callId: description.callId,
+                requestId: description.id ?? null,
                 workspacePath: description.workspacePath,
                 tool: description.tool || description.method,
                 method: description.method,
@@ -358,6 +362,7 @@ export function createGatewayServer({
             }
             emit({
               callId: description.callId,
+              requestId: description.id ?? null,
               workspacePath: description.workspacePath,
               tool: description.tool || description.method,
               method: description.method,
@@ -373,6 +378,7 @@ export function createGatewayServer({
     proxyReq.on("error", (error) => {
       emit({
         callId: undefined,
+        requestId: null,
         tool: "upstream",
         status: "failed",
         message: `Upstream connection failed: ${error.code || "error"}`,

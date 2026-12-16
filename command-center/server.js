@@ -314,6 +314,11 @@ const server = http.createServer(async (req, res) => {
             : event.type === "mcp"
               ? `event-${sequence + 1}`
               : undefined,
+        requestId:
+          typeof event.requestId === "string" ||
+          Number.isFinite(event.requestId)
+            ? event.requestId
+            : null,
         workspace: workspaceForPath(event.workspacePath, await getWorkspaces()),
       };
       publish(normalized);
