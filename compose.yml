@@ -49,8 +49,8 @@ services:
     deploy:
       resources:
         limits:
-          cpus: "1.0"
-          memory: 2G
+          cpus: "${LINUX_SANDBOX_CPUS:-1.0}"
+          memory: "${LINUX_SANDBOX_MEMORY:-2G}"
     networks:
       - mcp-internal
 
@@ -99,7 +99,7 @@ services:
     volumes:
       - ./workspace:/workspace:ro
     ports:
-      - "127.0.0.1:8788:8788"
+      - "8788:8788"
     depends_on:
       - linux-sandbox
     networks:
