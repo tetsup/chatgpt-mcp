@@ -1,3 +1,4 @@
 .env
 workspace
-desktop-commander/config.json
+desktop-commander/*
+!desktop-commander/.gitkeep

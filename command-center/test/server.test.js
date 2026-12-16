@@ -1,0 +1,101 @@
+import assert from "node:assert/strict";
+import { spawn } from "node:child_process";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import { after, before, test } from "node:test";
+
+const root = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
+let child;
+let baseUrl;
+
+const delay = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+before(async () => {
+  const env = { ...process.env, PORT: "0" };
+  delete env.SANDBOX_METRICS_URL;
+  delete env.SANDBOX_METRICS_TOKEN;
+  child = spawn(process.execPath, ["server.js"], { cwd: root, env, stdio: ["ignore", "pipe", "pipe"] });
+  let output = "";
+  await new Promise((resolve, reject) => {
+    const timeout = setTimeout(() => reject(new Error(`server did not start: ${output}`)), 5000);
+    child.stdout.setEncoding("utf8");
+    child.stdout.on("data", (chunk) => {
+      output += chunk;
+      const match = output.match(/Command Center listening on :(\d+)/);
+      if (match) {
+        clearTimeout(timeout);
+        baseUrl = `http://127.0.0.1:${match[1]}`;
+        resolve();
+      }
+    });
+    child.once("error", reject);
+    child.once("exit", (code) => reject(new Error(`server exited ${code}: ${output}`)));
+  });
+});
+
+after(async () => {
+  if (!child || child.exitCode !== null) return;
+  child.kill("SIGTERM");
+  await new Promise((resolve) => child.once("exit", resolve));
+});
+
+test("does not generate synthetic events", async () => {
+  await delay(50);
+  const status = await (await fetch(`${baseUrl}/api/status`)).json();
+  assert.equal(status.eventsReceived, 0);
+  assert.equal(status.activeClients, 0);
+});
+
+test("counts only ingested events and strips unrecognized fields", async () => {
+  const response = await fetch(`${baseUrl}/api/events`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({
+      type: "shell",
+      source: "desktop-commander",
+      tool: "read_process_output",
+      stream: "stdout",
+      message: "actual process output",
+      arguments: { secret: "must not be retained" },
+    }),
+  });
+  assert.equal(response.status, 202);
+  const status = await (await fetch(`${baseUrl}/api/status`)).json();
+  assert.equal(status.eventsReceived, 1);
+  assert.equal(status.shellEvents, 1);
+  assert.equal(JSON.stringify(status).includes("secret"), false);
+  const sandbox = await (await fetch(`${baseUrl}/api/sandbox`)).json();
+  assert.equal(sandbox.status, "not_configured");
+});
+
+test("rejects unsupported event types", async () => {
+  const response = await fetch(`${baseUrl}/api/events`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ type: "heartbeat", message: "fake" }),
+  });
+  assert.equal(response.status, 400);
+});
+
+test("tracks live SSE clients and streams real ingested events", async () => {
+  const controller = new AbortController();
+  const response = await fetch(`${baseUrl}/api/events`, { signal: controller.signal });
+  const reader = response.body.getReader();
+  await reader.read();
+  await delay(20);
+  let status = await (await fetch(`${baseUrl}/api/status`)).json();
+  assert.equal(status.activeClients, 1);
+
+  await fetch(`${baseUrl}/api/events`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ type: "mcp", source: "test-gateway", method: "tools/call", status: "started", tool: "list_files" }),
+  });
+  const frame = await reader.read();
+  assert.match(new TextDecoder().decode(frame.value), /list_files/);
+
+  controller.abort();
+  await delay(20);
+  status = await (await fetch(`${baseUrl}/api/status`)).json();
+  assert.equal(status.activeClients, 0);
+});

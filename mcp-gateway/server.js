@@ -59,6 +59,35 @@ function responseMessages(body, contentType) {
   return parseJsonMessages(body);
 }
 
+const processOutputTools = new Set([
+  "start_process",
+  "read_process_output",
+  "interact_with_process",
+]);
+
+function emitProcessOutput(emit, description, message) {
+  if (!processOutputTools.has(description.tool)) return;
+  const result = message?.result;
+  const output = Array.isArray(result?.content)
+    ? result.content
+        .filter((item) => item?.type === "text" && typeof item.text === "string")
+        .map((item) => item.text)
+        .join("\n")
+    : "";
+  if (!output) return;
+  const text = output.length > 16000
+    ? `${output.slice(0, 16000)}\n[output truncated by Command Center]`
+    : output;
+  emit({
+    type: "shell",
+    source: "desktop-commander",
+    tool: description.tool,
+    stream: result?.isError ? "stderr" : "stdout",
+    status: result?.isError ? "failed" : "completed",
+    message: text,
+  });
+}
+
 export function createGatewayServer({
   upstreamUrl,
   apiKey,
@@ -186,6 +215,7 @@ export function createGatewayServer({
             if (!description) continue;
             pending.delete(String(message.id));
             const failed = Boolean(message.error || message.result?.isError);
+            emitProcessOutput(emit, description, message);
             emit({
               tool: description.tool || description.method,
               method: description.method,

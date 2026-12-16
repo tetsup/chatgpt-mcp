@@ -71,7 +71,13 @@ RUN mise use --global \
       go@1.25 \
   && mise install
 
-# Supergateway
+# Supergateway and authenticated sandbox telemetry
 RUN npm install -g supergateway
 
-ENTRYPOINT ["supergateway", "--stdio", "node /usr/src/app/dist/index.js", "--outputTransport", "streamableHttp", "--port", "8080", "--host", "0.0.0.0"]
+COPY sandbox-metrics.js /usr/src/app/sandbox-metrics.js
+COPY config/desktop-commander.json /usr/src/app/config/desktop-commander.json
+COPY scripts/init-desktop-commander-config.sh /usr/local/bin/init-desktop-commander-config
+COPY docker-entrypoint.sh /usr/local/bin/docker-entrypoint.sh
+RUN chmod 0755 /usr/local/bin/docker-entrypoint.sh /usr/local/bin/init-desktop-commander-config
+
+ENTRYPOINT ["/usr/local/bin/docker-entrypoint.sh"]

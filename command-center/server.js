@@ -5,11 +5,15 @@ import { fileURLToPath } from "node:url";
 import path from "node:path";
 
 const root = path.dirname(fileURLToPath(import.meta.url));
+const publicRoot = path.resolve(root, "public");
 const port = Number(process.env.PORT || 8788);
 const clients = new Set();
 const history = [];
-const maxHistory = 300;
+const maxHistory = 500;
+const startedAt = Date.now();
 let sequence = 0;
+let sandbox = { status: "connecting", metrics: null, lastSuccessAt: null, reason: null };
+let previousCpuSample = null;
 
 function publish(event) {
   const item = {
@@ -20,12 +24,89 @@ function publish(event) {
   history.push(item);
   if (history.length > maxHistory) history.shift();
   const frame = `id: ${item.id}\ndata: ${JSON.stringify(item)}\n\n`;
-  for (const client of clients) client.write(frame);
+  for (const client of clients) {
+    if (!client.destroyed) client.write(frame);
+  }
 }
 
 function json(res, status, value) {
-  res.writeHead(status, { "content-type": "application/json; charset=utf-8" });
+  res.writeHead(status, {
+    "content-type": "application/json; charset=utf-8",
+    "cache-control": "no-store",
+  });
   res.end(JSON.stringify(value));
+}
+
+function safeInteger(value) {
+  return Number.isSafeInteger(value) && value >= 0 ? value : null;
+}
+
+async function refreshSandbox() {
+  const endpoint = process.env.SANDBOX_METRICS_URL;
+  const token = process.env.SANDBOX_METRICS_TOKEN;
+  if (!endpoint || !token) {
+    sandbox = { status: "not_configured", metrics: null, lastSuccessAt: null, reason: "metrics endpoint or token is not configured" };
+    return;
+  }
+
+  try {
+    const response = await fetch(endpoint, {
+      headers: { authorization: `Bearer ${token}` },
+      signal: AbortSignal.timeout(2500),
+    });
+    if (!response.ok) {
+      sandbox = { ...sandbox, status: "unavailable", reason: `metrics_http_${response.status}` };
+      return;
+    }
+    const metrics = await response.json();
+    const now = Date.now();
+    let cpuPercent = null;
+    if (Number.isFinite(metrics.cpuUsageMicros) && Number.isFinite(metrics.cpuLimitCores) && metrics.cpuLimitCores > 0 && previousCpuSample) {
+      const elapsedMicros = (now - previousCpuSample.at) * 1000;
+      const usedMicros = metrics.cpuUsageMicros - previousCpuSample.usage;
+      if (elapsedMicros > 0 && usedMicros >= 0) {
+        cpuPercent = Math.min(100, Math.max(0, (usedMicros / elapsedMicros / metrics.cpuLimitCores) * 100));
+      }
+    }
+    if (Number.isFinite(metrics.cpuUsageMicros)) {
+      previousCpuSample = { at: now, usage: metrics.cpuUsageMicros };
+    }
+    sandbox = {
+      status: "online",
+      lastSuccessAt: new Date(now).toISOString(),
+      reason: null,
+      metrics: {
+        hostname: String(metrics.hostname || "linux-sandbox"),
+        platform: String(metrics.platform || "unknown"),
+        uptimeSeconds: safeInteger(metrics.uptimeSeconds),
+        cpuPercent,
+        cpuLimitCores: Number.isFinite(metrics.cpuLimitCores) ? metrics.cpuLimitCores : null,
+        memoryBytes: safeInteger(metrics.memoryBytes),
+        memoryLimitBytes: safeInteger(metrics.memoryLimitBytes),
+        processCount: safeInteger(metrics.processCount),
+        processLimit: safeInteger(metrics.processLimit),
+        collectedAt: metrics.collectedAt || null,
+      },
+    };
+  } catch (error) {
+    sandbox = { ...sandbox, status: "unavailable", reason: error.name === "TimeoutError" ? "metrics_timeout" : "metrics_connection_failed" };
+  }
+}
+
+function statusSnapshot() {
+  const mcpCalls = history.filter((event) => event.type === "mcp" && event.method === "tools/call");
+  const completed = mcpCalls.filter((event) => event.status === "completed").length;
+  const failed = mcpCalls.filter((event) => event.status === "failed").length;
+  return {
+    uptimeSeconds: Math.floor((Date.now() - startedAt) / 1000),
+    activeClients: clients.size,
+    eventsReceived: sequence,
+    shellEvents: history.filter((event) => event.type === "shell").length,
+    mcpCallsStarted: mcpCalls.filter((event) => event.status === "started").length,
+    mcpCallsCompleted: completed,
+    mcpCallsFailed: failed,
+    lastEventAt: history.at(-1)?.timestamp || null,
+  };
 }
 
 const mime = {
@@ -35,64 +116,72 @@ const mime = {
 };
 
 const server = http.createServer(async (req, res) => {
-  const url = new URL(
-    req.url || "/",
-    `http://${req.headers.host || "localhost"}`,
-  );
+  const url = new URL(req.url || "/", "http://command-center.local");
 
   if (url.pathname === "/healthz") return json(res, 200, { status: "ok" });
+
+  if (url.pathname === "/api/status" && req.method === "GET") {
+    return json(res, 200, statusSnapshot());
+  }
+
+  if (url.pathname === "/api/sandbox" && req.method === "GET") {
+    return json(res, 200, sandbox);
+  }
+
   if (url.pathname === "/api/events" && req.method === "GET") {
     res.writeHead(200, {
       "content-type": "text/event-stream",
-      "cache-control": "no-cache",
+      "cache-control": "no-cache, no-store",
       connection: "keep-alive",
+      "x-accel-buffering": "no",
     });
-    res.write(": connected\n\n");
-    for (const item of history)
-      res.write(`id: ${item.id}\ndata: ${JSON.stringify(item)}\n\n`);
+    res.write("retry: 3000\n: connected\n\n");
+    const lastId = Number(req.headers["last-event-id"] || 0);
+    for (const item of history) {
+      if (Number.isSafeInteger(lastId) && item.id > lastId) {
+        res.write(`id: ${item.id}\ndata: ${JSON.stringify(item)}\n\n`);
+      }
+    }
     clients.add(res);
     res.on("close", () => clients.delete(res));
     return;
   }
+
   if (url.pathname === "/api/events" && req.method === "POST") {
     let body = "";
     for await (const chunk of req) {
       body += chunk;
-      if (body.length > 65536)
-        return json(res, 413, { error: "event too large" });
+      if (body.length > 65536) return json(res, 413, { error: "event too large" });
     }
     try {
       const event = JSON.parse(body);
-      if (!event || typeof event !== "object" || Array.isArray(event))
-        throw new Error("event must be an object");
-      publish({ source: "gateway", ...event });
-      return json(res, 202, { accepted: true });
+      if (!event || typeof event !== "object" || Array.isArray(event)) throw new Error("event must be an object");
+      if (!["mcp", "shell"].includes(event.type)) throw new Error("unsupported event type");
+      const normalized = {
+        type: event.type,
+        source: typeof event.source === "string" ? event.source.slice(0, 80) : "unknown",
+        tool: typeof event.tool === "string" ? event.tool.slice(0, 120) : undefined,
+        method: typeof event.method === "string" ? event.method.slice(0, 120) : undefined,
+        status: typeof event.status === "string" ? event.status.slice(0, 40) : undefined,
+        stream: event.stream === "stderr" ? "stderr" : "stdout",
+        durationMs: Number.isFinite(event.durationMs) ? Math.max(0, event.durationMs) : undefined,
+        message: typeof event.message === "string" ? event.message.slice(0, 16000) : "",
+      };
+      publish(normalized);
+      return json(res, 202, { accepted: true, id: sequence });
     } catch (error) {
       return json(res, 400, { error: error.message });
     }
   }
-  if (url.pathname === "/api/system") {
-    return json(res, 200, {
-      hostname: os.hostname(),
-      platform: `${os.platform()} ${os.arch()}`,
-      uptime: os.uptime(),
-      memory: {
-        rssBytes: process.memoryUsage().rss,
-        heapUsedBytes: process.memoryUsage().heapUsed,
-        heapTotalBytes: process.memoryUsage().heapTotal,
-      },
-      load: os.loadavg(),
-    });
-  }
 
   const requested = url.pathname === "/" ? "/index.html" : url.pathname;
-  const file = path.resolve(root, "public", `.${requested}`);
-  if (!file.startsWith(path.resolve(root, "public") + path.sep))
-    return json(res, 403, { error: "forbidden" });
+  const file = path.resolve(publicRoot, `.${requested}`);
+  if (!file.startsWith(publicRoot + path.sep)) return json(res, 403, { error: "forbidden" });
   try {
     const content = await readFile(file);
     res.writeHead(200, {
       "content-type": mime[path.extname(file)] || "application/octet-stream",
+      "cache-control": "no-cache",
     });
     res.end(content);
   } catch {
@@ -100,57 +189,22 @@ const server = http.createServer(async (req, res) => {
   }
 });
 
-server.listen(port, "0.0.0.0", () =>
-  console.log(`Command Center listening on :${port}`),
-);
-setInterval(
-  () =>
-    publish({
-      type: "heartbeat",
-      source: "command-center",
-      message: "MONITORING LINK ACTIVE",
-    }),
-  5000,
-).unref();
+const keepalive = setInterval(() => {
+  for (const client of clients) {
+    if (!client.destroyed) client.write(": keepalive\n\n");
+  }
+}, 15000).unref();
 
-if (process.env.DEMO_MODE !== "false") {
-  const samples = [
-    {
-      type: "shell",
-      source: "demo-shell",
-      stream: "stdout",
-      command: "go test ./...",
-      message: "?    github.com/tetsup/flexraid/pkg/io  [no test files]",
-    },
-    {
-      type: "mcp",
-      source: "demo-mcp",
-      tool: "read_file",
-      status: "completed",
-      message: "Read AGENTS.md",
-    },
-    {
-      type: "shell",
-      source: "demo-shell",
-      stream: "stdout",
-      command: "go test ./...",
-      message: "ok   github.com/tetsup/flexraid/pkg/fuse  0.021s",
-    },
-    {
-      type: "mcp",
-      source: "demo-mcp",
-      tool: "start_process",
-      status: "completed",
-      message: "Process started",
-    },
-    {
-      type: "shell",
-      source: "demo-shell",
-      stream: "stderr",
-      command: "go test ./...",
-      message: "warning: demonstration output only",
-    },
-  ];
-  let index = 0;
-  setInterval(() => publish(samples[index++ % samples.length]), 1700).unref();
+const sandboxPoll = setInterval(refreshSandbox, 3000).unref();
+refreshSandbox();
+
+server.listen(port, "0.0.0.0", () => console.log(`Command Center listening on :${server.address().port}`));
+
+function shutdown() {
+  clearInterval(keepalive);
+  clearInterval(sandboxPoll);
+  for (const client of clients) client.end();
+  server.close();
 }
+process.on("SIGTERM", shutdown);
+process.on("SIGINT", shutdown);

@@ -1,33 +1,39 @@
-# Command Center (POC)
+# Command Center
 
-A read-only, mobile-friendly operations dashboard. It uses Server-Sent Events (SSE) for live updates and has no runtime dependencies beyond Node.js.
+A read-only, mobile-friendly operations dashboard for the Desktop Commander sandbox. It displays real MCP Gateway observations, process output returned by Desktop Commander process tools, and Linux cgroup telemetry. It does not generate demo events or execute commands.
 
 ## Start
 
 From the repository root:
 
 ```sh
-docker compose up -d --build command-center
+docker compose up -d --build
 ```
 
-Open `http://127.0.0.1:8788/` on the Docker host. The service is bound to loopback; use a trusted reverse proxy or an explicit SSH tunnel for remote access.
+Open `http://127.0.0.1:8788/` on the Docker host. The dashboard is bound to loopback. Use a trusted reverse proxy or an explicit SSH tunnel for remote access.
 
-## Event ingestion
+## Live data
 
-The Compose service disables demo events. The MCP Gateway posts observed protocol events to this endpoint. For manual testing, publish an event with:
+- **MCP activity:** the Gateway reports observed JSON-RPC method/tool starts and completions, including duration and errors. Tool arguments are not recorded.
+- **Command output:** text returned by Desktop Commander `start_process`, `read_process_output`, and `interact_with_process` calls is forwarded to the shell panel. Output is capped at 16 KiB per tool result. Other tool results and file contents are not copied into the console.
+- **Sandbox telemetry:** a small authenticated metrics endpoint inside `linux-sandbox` reads cgroup v2 CPU, memory, and process counters. The dashboard samples it every three seconds. CPU percentage is calculated from successive cgroup CPU-time samples and normalized to the configured CPU quota.
+- **Dashboard status:** event and connected-browser counts are measured by Command Center itself. Counts are since the current process start and event history is held in memory (500 events).
 
-```sh
-curl -X POST http://localhost:8788/api/events \
-  -H 'content-type: application/json' \
-  -d '{"type":"shell","source":"commander","stream":"stdout","command":"go test ./...","message":"ok pkg/fuse"}'
-```
+If the sandbox metrics endpoint is unavailable, the UI shows an unavailable state rather than substituting Command Center's own resource usage. CPU is shown as sampling until two measurements are available.
 
-Accepted events are broadcast to connected browsers over SSE and retained in a bounded in-memory buffer (300 events). The endpoint is an internal integration seam and is not exposed as a host port. The gateway records MCP method/tool lifecycle metadata without recording tool arguments or result contents. Shell output capture is not implemented yet.
+## Security and scope
+
+- Dashboard HTTP is published only on `127.0.0.1:8788`.
+- Sandbox metrics are reachable only on the internal Compose network and require the configured bearer token.
+- The Gateway forwards only to its fixed upstream MCP endpoint; incoming request targets are not used to build upstream URLs.
+- Shell output is intentionally visible in the local dashboard. Do not use the dashboard in a shared or untrusted browser session when commands may print secrets.
+- Event history and counters are in-memory and reset when Command Center restarts. This is an operational console, not an audit log or durable monitoring system.
 
 ## Endpoints
 
 - `GET /` — dashboard
-- `GET /api/events` — Server-Sent Events stream
-- `POST /api/events` — ingest one JSON event (max 64 KiB)
-- `GET /api/system` — container Node.js runtime telemetry
+- `GET /api/events` — SSE stream with bounded event replay
+- `POST /api/events` — internal event ingestion (max 64 KiB)
+- `GET /api/status` — actual in-memory event and client counters
+- `GET /api/sandbox` — latest authenticated sandbox cgroup sample
 - `GET /healthz` — health check

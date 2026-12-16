@@ -54,6 +54,15 @@ before(async () => {
       );
       return;
     }
+    if (message.params?.name === "read_process_output") {
+      res.writeHead(200, { "content-type": "application/json" });
+      res.end(JSON.stringify({
+        jsonrpc: "2.0",
+        id: message.id,
+        result: { content: [{ type: "text", text: "real stdout\\nsecond line" }] },
+      }));
+      return;
+    }
     if (req.headers.accept?.includes("text/event-stream")) {
       res.writeHead(200, { "content-type": "text/event-stream" });
       res.end(
@@ -176,6 +185,31 @@ test("forwards MCP requests and emits method lifecycle events without arguments"
     ],
   );
   assert.equal(JSON.stringify(events).includes("/private/file"), false);
+});
+
+test("publishes real Desktop Commander process output without tool arguments", async () => {
+  events.length = 0;
+  const response = await fetch(`${baseUrl}/mcp`, {
+    method: "POST",
+    headers: {
+      authorization: "Bearer test-secret",
+      "content-type": "application/json",
+    },
+    body: JSON.stringify({
+      jsonrpc: "2.0",
+      id: 45,
+      method: "tools/call",
+      params: { name: "read_process_output", arguments: { pid: 123 } },
+    }),
+  });
+  assert.equal(response.status, 200);
+  await response.json();
+  await new Promise((resolve) => setImmediate(resolve));
+  const output = events.find((event) => event.type === "shell");
+  assert.ok(output);
+  assert.equal(output.source, "desktop-commander");
+  assert.match(output.message, /real stdout/);
+  assert.equal(JSON.stringify(events).includes('"pid":123'), false);
 });
 
 test("forwards MCP session headers and streaming POST responses", async () => {
