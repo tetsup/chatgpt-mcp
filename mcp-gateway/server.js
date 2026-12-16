@@ -169,7 +169,11 @@ export function createGatewayServer({
   const emit = (event) => {
     Promise.resolve(
       publishEvent({ source: "mcp-gateway", type: "mcp", ...event }),
-    ).catch(() => {});
+    ).catch((error) => {
+      // Telemetry must never affect the proxied MCP response, but a dropped
+      // event must be observable in the gateway logs.
+      console.error("MCP event publish failed:", error.message);
+    });
   };
 
   return http.createServer((req, res) => {
@@ -392,12 +396,15 @@ async function main() {
     publishEvent: async (event) => {
       const endpoint = process.env.COMMAND_CENTER_EVENTS_URL;
       if (!endpoint) return;
-      await fetch(endpoint, {
+      const response = await fetch(endpoint, {
         method: "POST",
         headers: { "content-type": "application/json" },
         body: JSON.stringify(event),
         signal: AbortSignal.timeout(2000),
       });
+      if (!response.ok) {
+        throw new Error(`Command Center returned HTTP ${response.status}`);
+      }
     },
   });
   server.listen(port, "0.0.0.0", () =>

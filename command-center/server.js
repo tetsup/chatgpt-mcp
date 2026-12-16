@@ -306,10 +306,14 @@ const server = http.createServer(async (req, res) => {
           typeof event.message === "string"
             ? event.message.slice(0, 16000)
             : "",
+        // Every MCP activity row needs an identity. Older or synthetic
+        // producers may omit callId; keep those events visible but unpaired.
         callId:
-          typeof event.callId === "string"
+          typeof event.callId === "string" && event.callId.length
             ? event.callId.slice(0, 120)
-            : undefined,
+            : event.type === "mcp"
+              ? `event-${sequence + 1}`
+              : undefined,
         workspace: workspaceForPath(event.workspacePath, await getWorkspaces()),
       };
       publish(normalized);

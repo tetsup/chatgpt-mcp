@@ -140,6 +140,35 @@ test("does not attribute paths outside the workspace mount", async () => {
   await reader.cancel();
 });
 
+test("keeps MCP activity visible when the producer omits callId", async () => {
+  const before = await (await fetch(`${baseUrl}/api/status`)).json();
+  const controller = new AbortController();
+  const stream = await fetch(`${baseUrl}/api/events`, {
+    headers: { "last-event-id": String(before.eventsReceived) },
+    signal: controller.signal,
+  });
+  const reader = stream.body.getReader();
+  await reader.read();
+
+  const response = await fetch(`${baseUrl}/api/events`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({
+      type: "mcp",
+      source: "legacy-gateway",
+      method: "tools/call",
+      tool: "read_file",
+      status: "failed",
+    }),
+  });
+  assert.equal(response.status, 202);
+  const frame = await reader.read();
+  const text = new TextDecoder().decode(frame.value);
+  assert.match(text, /"callId":"event-/);
+  assert.match(text, /"tool":"read_file"/);
+  controller.abort();
+});
+
 test("rejects unsupported event types", async () => {
   const response = await fetch(`${baseUrl}/api/events`, {
     method: "POST",

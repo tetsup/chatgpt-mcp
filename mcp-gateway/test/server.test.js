@@ -104,6 +104,50 @@ after(async () => {
   await close(upstream);
 });
 
+test("logs event delivery failures without failing the proxied MCP request", async () => {
+  const errors = [];
+  const originalError = console.error;
+  console.error = (...values) => errors.push(values.join(" "));
+  const failingGateway = createGatewayServer({
+    upstreamUrl: `http://127.0.0.1:${upstream.address().port}`,
+    apiKey: "test-secret",
+    publishEvent: async () => {
+      throw new Error("event sink unavailable");
+    },
+  });
+  await listen(failingGateway);
+  try {
+    const response = await fetch(
+      `http://127.0.0.1:${failingGateway.address().port}/mcp`,
+      {
+        method: "POST",
+        headers: {
+          authorization: "Bearer test-secret",
+          "content-type": "application/json",
+        },
+        body: JSON.stringify({
+          jsonrpc: "2.0",
+          id: 99,
+          method: "tools/list",
+        }),
+      },
+    );
+    assert.equal(response.status, 200);
+    assert.deepEqual(await response.json(), {
+      jsonrpc: "2.0",
+      id: 99,
+      result: { tools: [] },
+    });
+    await new Promise((resolve) => setImmediate(resolve));
+    assert.ok(
+      errors.some((message) => message.includes("event sink unavailable")),
+    );
+  } finally {
+    console.error = originalError;
+    await close(failingGateway);
+  }
+});
+
 test("health check does not require authentication", async () => {
   const response = await fetch(`${baseUrl}/healthz`);
   assert.equal(response.status, 200);
