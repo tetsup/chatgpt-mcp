@@ -1,5 +1,7 @@
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
+import { mkdtemp, mkdir, rm } from "node:fs/promises";
+import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { after, before, test } from "node:test";
@@ -7,17 +9,34 @@ import { after, before, test } from "node:test";
 const root = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 let child;
 let baseUrl;
+let workspaceRoot;
 
 const delay = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 before(async () => {
-  const env = { ...process.env, PORT: "0" };
+  workspaceRoot = await mkdtemp(
+    path.join(os.tmpdir(), "command-center-workspaces-"),
+  );
+  await mkdir(path.join(workspaceRoot, "project-a", "worktree-one"), {
+    recursive: true,
+  });
+  await mkdir(path.join(workspaceRoot, "project-b", "worktree-two"), {
+    recursive: true,
+  });
+  const env = { ...process.env, PORT: "0", WORKSPACE_ROOT: workspaceRoot };
   delete env.SANDBOX_METRICS_URL;
   delete env.SANDBOX_METRICS_TOKEN;
-  child = spawn(process.execPath, ["server.js"], { cwd: root, env, stdio: ["ignore", "pipe", "pipe"] });
+  child = spawn(process.execPath, ["server.js"], {
+    cwd: root,
+    env,
+    stdio: ["ignore", "pipe", "pipe"],
+  });
   let output = "";
   await new Promise((resolve, reject) => {
-    const timeout = setTimeout(() => reject(new Error(`server did not start: ${output}`)), 5000);
+    const timeout = setTimeout(
+      () => reject(new Error(`server did not start: ${output}`)),
+      5000,
+    );
     child.stdout.setEncoding("utf8");
     child.stdout.on("data", (chunk) => {
       output += chunk;
@@ -29,14 +48,33 @@ before(async () => {
       }
     });
     child.once("error", reject);
-    child.once("exit", (code) => reject(new Error(`server exited ${code}: ${output}`)));
+    child.once("exit", (code) =>
+      reject(new Error(`server exited ${code}: ${output}`)),
+    );
   });
 });
 
 after(async () => {
-  if (!child || child.exitCode !== null) return;
-  child.kill("SIGTERM");
-  await new Promise((resolve) => child.once("exit", resolve));
+  if (child && child.exitCode === null) {
+    child.kill("SIGTERM");
+    await new Promise((resolve) => child.once("exit", resolve));
+  }
+  if (workspaceRoot) await rm(workspaceRoot, { recursive: true, force: true });
+});
+
+test("lists project roots and their immediate work directories", async () => {
+  const response = await fetch(`${baseUrl}/api/workspaces`);
+  assert.equal(response.status, 200);
+  const workspaces = (await response.json()).workspaces;
+  assert.deepEqual(
+    workspaces.map(({ id, kind }) => ({ id, kind })),
+    [
+      { id: "project-a", kind: "project" },
+      { id: "project-a/worktree-one", kind: "workspace" },
+      { id: "project-b", kind: "project" },
+      { id: "project-b/worktree-two", kind: "workspace" },
+    ],
+  );
 });
 
 test("does not generate synthetic events", async () => {
@@ -47,6 +85,7 @@ test("does not generate synthetic events", async () => {
 });
 
 test("counts only ingested events and strips unrecognized fields", async () => {
+  const before = await (await fetch(`${baseUrl}/api/status`)).json();
   const response = await fetch(`${baseUrl}/api/events`, {
     method: "POST",
     headers: { "content-type": "application/json" },
@@ -62,11 +101,36 @@ test("counts only ingested events and strips unrecognized fields", async () => {
   });
   assert.equal(response.status, 202);
   const status = await (await fetch(`${baseUrl}/api/status`)).json();
-  assert.equal(status.eventsReceived, 1);
-  assert.equal(status.shellEvents, 1);
+  assert.equal(status.eventsReceived, before.eventsReceived + 1);
+  assert.equal(status.shellEvents, before.shellEvents + 1);
   assert.equal(JSON.stringify(status).includes("secret"), false);
   const sandbox = await (await fetch(`${baseUrl}/api/sandbox`)).json();
   assert.equal(sandbox.status, "not_configured");
+});
+
+test("does not attribute paths outside the workspace mount", async () => {
+  const before = await (await fetch(`${baseUrl}/api/status`)).json();
+  const events = await fetch(`${baseUrl}/api/events`, {
+    headers: { "last-event-id": String(before.eventsReceived) },
+  });
+  const reader = events.body.getReader();
+  await reader.read();
+  const response = await fetch(`${baseUrl}/api/events`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({
+      type: "mcp",
+      source: "test",
+      tool: "read_file",
+      workspacePath: "/etc/passwd",
+    }),
+  });
+  assert.equal(response.status, 202);
+  const frame = await reader.read();
+  assert.match(new TextDecoder().decode(frame.value), /"workspace":null/);
+  const status = await (await fetch(`${baseUrl}/api/status`)).json();
+  assert.equal(status.eventsReceived, before.eventsReceived + 1);
+  await reader.cancel();
 });
 
 test("rejects unsupported event types", async () => {
@@ -79,8 +143,11 @@ test("rejects unsupported event types", async () => {
 });
 
 test("tracks live SSE clients and streams real ingested events", async () => {
+  const before = await (await fetch(`${baseUrl}/api/status`)).json();
   const controller = new AbortController();
-  const response = await fetch(`${baseUrl}/api/events`, { signal: controller.signal });
+  const response = await fetch(`${baseUrl}/api/events`, {
+    signal: controller.signal,
+  });
   const reader = response.body.getReader();
   await reader.read();
   await delay(20);
@@ -90,11 +157,26 @@ test("tracks live SSE clients and streams real ingested events", async () => {
   await fetch(`${baseUrl}/api/events`, {
     method: "POST",
     headers: { "content-type": "application/json" },
-    body: JSON.stringify({ type: "mcp", source: "test-gateway", method: "tools/call", status: "started", tool: "list_files", command: "printf 'hello world'" }),
+    body: JSON.stringify({
+      type: "mcp",
+      source: "test-gateway",
+      method: "tools/call",
+      status: "started",
+      tool: "list_files",
+      callId: "call-1",
+      workspacePath: path.join(
+        workspaceRoot,
+        "project-a",
+        "worktree-one",
+        "file.txt",
+      ),
+    }),
   });
   const frame = await reader.read();
   assert.match(new TextDecoder().decode(frame.value), /list_files/);
-  assert.match(new TextDecoder().decode(frame.value), /printf 'hello world'/);
+  const frameText = new TextDecoder().decode(frame.value);
+  assert.match(frameText, /call-1/);
+  assert.match(frameText, /project-a\/worktree-one/);
 
   controller.abort();
   await delay(20);

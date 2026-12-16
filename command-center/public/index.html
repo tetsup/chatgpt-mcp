@@ -2,7 +2,10 @@
 <html lang="en">
   <head>
     <meta charset="utf-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1, viewport-fit=cover"
+    />
     <meta name="theme-color" content="#050b12" />
     <title>Command Center</title>
     <link rel="stylesheet" href="/style.css" />
@@ -20,31 +23,39 @@
         <div class="status"><i></i><span id="connection">CONNECTING</span></div>
         <time id="clock">--:--:--</time>
       </header>
+      <nav class="workspace-strip" aria-label="Workspace activity filters">
+        <span class="workspace-caption">WORKSPACES</span>
+        <div class="workspace-list" id="workspace-list">
+          <span class="workspace-loading">DISCOVERING DIRECTORIES</span>
+        </div>
+      </nav>
       <section class="metrics">
-        <article><small>EVENTS SINCE START</small><strong id="event-count">0</strong></article>
-        <article><small>CONNECTED CONSOLES</small><strong id="client-count">0</strong></article>
-        <article><small>MCP TOOL CALLS</small><strong id="tool-count">0</strong></article>
+        <article>
+          <small>EVENTS SINCE START</small><strong id="event-count">0</strong>
+        </article>
+        <article>
+          <small>CONNECTED CONSOLES</small><strong id="client-count">0</strong>
+        </article>
+        <article>
+          <small>MCP TOOL CALLS</small><strong id="tool-count">0</strong>
+        </article>
       </section>
       <section class="panels">
         <article class="panel activity-panel">
-          <button class="panel-head activity-toggle" id="activity-toggle" type="button"
-            aria-expanded="false" aria-controls="commander-drawer">
+          <div class="panel-head">
             <span><b>01</b> MCP ACTIVITY</span>
-            <span class="toggle-meta"><em>OBSERVED AT GATEWAY</em><i aria-hidden="true">⌄</i></span>
-          </button>
+            <em>SELECT AN ITEM FOR STDOUT</em>
+          </div>
           <div class="event-list" id="mcp-log" aria-live="polite">
             <p class="muted">Waiting for MCP requests...</p>
           </div>
-          <section class="commander-drawer" id="commander-drawer" aria-hidden="true">
-            <div class="drawer-head"><span>DESKTOP COMMANDER OUTPUT</span><em class="live">LIVE / REAL OUTPUT</em></div>
-            <div class="terminal" id="shell-log" aria-live="polite">
-              <p class="muted">Waiting for actual process output from Desktop Commander...</p>
-            </div>
-          </section>
         </article>
         <article class="panel console-panel">
-          <div class="panel-head"><span><b>02</b> LIVE CONSOLE</span><em class="live">STREAM / TAIL</em></div>
-          <div class="live-console" id="live-console" aria-live="polite">
+          <div class="panel-head">
+            <span><b>02</b> LIVE CONSOLE</span
+            ><em class="live">STREAM / TAIL</em>
+          </div>
+          <div class="live-console" id="live-console" aria-live="off">
             <p class="muted">Waiting for command output...</p>
           </div>
         </article>
@@ -54,15 +65,30 @@
             <em id="sandbox-status">CONNECTING</em>
           </div>
           <div class="system-content">
-            <div class="host"><span>NODE</span><strong id="hostname">--</strong></div>
-            <div class="host"><span>PLATFORM</span><strong id="platform">--</strong></div>
-            <div class="host"><span>UPTIME</span><strong id="uptime">--</strong></div>
-            <div class="meter-label"><span>CPU / ALLOCATED LIMIT</span><strong id="cpu-label">--</strong></div>
+            <div class="host">
+              <span>NODE</span><strong id="hostname">--</strong>
+            </div>
+            <div class="host">
+              <span>PLATFORM</span><strong id="platform">--</strong>
+            </div>
+            <div class="host">
+              <span>UPTIME</span><strong id="uptime">--</strong>
+            </div>
+            <div class="meter-label">
+              <span>CPU / ALLOCATED LIMIT</span
+              ><strong id="cpu-label">--</strong>
+            </div>
             <div class="meter"><i id="cpu-bar"></i></div>
-            <div class="meter-label"><span>MEMORY</span><strong id="memory-label">--</strong></div>
+            <div class="meter-label">
+              <span>MEMORY</span><strong id="memory-label">--</strong>
+            </div>
             <div class="meter"><i id="memory-bar"></i></div>
-            <div class="host"><span>PROCESSES</span><strong id="processes">--</strong></div>
-            <p class="footnote" id="telemetry-note">WAITING FOR SANDBOX TELEMETRY</p>
+            <div class="host">
+              <span>PROCESSES</span><strong id="processes">--</strong>
+            </div>
+            <p class="footnote" id="telemetry-note">
+              WAITING FOR SANDBOX TELEMETRY
+            </p>
           </div>
         </article>
       </section>

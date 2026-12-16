@@ -49,8 +49,8 @@ services:
     deploy:
       resources:
         limits:
-          cpus: "1.0"
-          memory: 2G
+          cpus: "${LINUX_SANDBOX_CPUS:-1.0}"
+          memory: "${LINUX_SANDBOX_MEMORY:-2G}"
     networks:
       - mcp-internal
 
@@ -80,6 +80,7 @@ services:
       MCP_UPSTREAM_URL: "http://linux-sandbox:8080"
       SUPERGATEWAY_API_KEY: "${SUPERGATEWAY_API_KEY}"
       COMMAND_CENTER_EVENTS_URL: "http://command-center:8788/api/events"
+      WORKSPACE_ROOT: /workspace
     depends_on:
       - linux-sandbox
       - command-center
@@ -94,8 +95,11 @@ services:
       PORT: "8788"
       SANDBOX_METRICS_URL: "http://linux-sandbox:8081/metrics"
       SANDBOX_METRICS_TOKEN: "${SUPERGATEWAY_API_KEY}"
+      WORKSPACE_ROOT: /workspace
+    volumes:
+      - ./workspace:/workspace:ro
     ports:
-      - "127.0.0.1:8788:8788"
+      - "8788:8788"
     depends_on:
       - linux-sandbox
     networks:

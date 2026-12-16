@@ -10,7 +10,9 @@ From the repository root:
 docker compose up -d --build
 ```
 
-Open `http://127.0.0.1:8788/` on the Docker host. The dashboard is bound to loopback. Use a trusted reverse proxy or an explicit SSH tunnel for remote access.
+Open `http://<docker-host>:8788/`. The dashboard is published on all host interfaces; restrict access with your host firewall or a trusted reverse proxy when it should not be publicly reachable.
+
+The `linux-sandbox` CPU and memory limits can be overridden in the repository-root `.env` file with `LINUX_SANDBOX_CPUS` and `LINUX_SANDBOX_MEMORY`. Defaults remain `1.0` CPU and `2G` memory when these variables are unset.
 
 ## Live data
 
@@ -23,7 +25,7 @@ If the sandbox metrics endpoint is unavailable, the UI shows an unavailable stat
 
 ## Security and scope
 
-- Dashboard HTTP is published only on `127.0.0.1:8788`.
+- Dashboard HTTP is published on host port `8788` on all interfaces. Protect it with network/firewall controls; the dashboard exposes live command output.
 - Sandbox metrics are reachable only on the internal Compose network and require the configured bearer token.
 - The Gateway forwards only to its fixed upstream MCP endpoint; incoming request targets are not used to build upstream URLs.
 - Shell output is intentionally visible in the local dashboard. Do not use the dashboard in a shared or untrusted browser session when commands may print secrets.
