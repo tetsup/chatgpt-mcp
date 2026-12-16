@@ -131,33 +131,34 @@ async function refreshSandbox() {
 }
 
 async function listWorkspaces() {
-  const projects = await readdir(workspaceRoot, { withFileTypes: true });
+  const maxDepth = 2;
   const workspaces = [];
-  for (const project of projects) {
-    if (!project.isDirectory() || project.name.startsWith(".")) continue;
-    const projectPath = path.join(workspaceRoot, project.name);
-    let children;
+
+  async function visit(directory, parentId = "", depth = 0) {
+    if (depth >= maxDepth) return;
+
+    let entries;
     try {
-      children = await readdir(projectPath, { withFileTypes: true });
+      entries = await readdir(directory, { withFileTypes: true });
     } catch {
-      continue;
+      return;
     }
-    workspaces.push({
-      id: project.name,
-      label: project.name,
-      project: project.name,
-      kind: "project",
-    });
-    for (const child of children) {
-      if (!child.isDirectory() || child.name.startsWith(".")) continue;
+
+    for (const entry of entries) {
+      if (!entry.isDirectory() || entry.name.startsWith(".")) continue;
+      const id = parentId ? `${parentId}/${entry.name}` : entry.name;
       workspaces.push({
-        id: `${project.name}/${child.name}`,
-        label: child.name,
-        project: project.name,
-        kind: "workspace",
+        id,
+        label: entry.name,
+        project: id.split("/")[0],
+        kind: depth === 0 ? "project" : "workspace",
       });
+      await visit(path.join(directory, entry.name), id, depth + 1);
     }
   }
+
+  // The root itself is a container, not a workspace. Only list its first two levels.
+  await visit(workspaceRoot);
   return workspaces.sort((a, b) => a.id.localeCompare(b.id));
 }
 
@@ -305,10 +306,14 @@ const server = http.createServer(async (req, res) => {
           typeof event.message === "string"
             ? event.message.slice(0, 16000)
             : "",
+        // Every MCP activity row needs an identity. Older or synthetic
+        // producers may omit callId; keep those events visible but unpaired.
         callId:
-          typeof event.callId === "string"
+          typeof event.callId === "string" && event.callId.length
             ? event.callId.slice(0, 120)
-            : undefined,
+            : event.type === "mcp"
+              ? `event-${sequence + 1}`
+              : undefined,
         workspace: workspaceForPath(event.workspacePath, await getWorkspaces()),
       };
       publish(normalized);

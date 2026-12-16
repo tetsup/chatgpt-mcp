@@ -3,6 +3,7 @@ const liveConsole = document.querySelector("#live-console");
 const workspaceList = document.querySelector("#workspace-list");
 const mcpRows = new Map();
 const pendingOutputs = new Map();
+const mcpEventRows = new Set();
 const workspaceFilters = new Map();
 const workspaceLedTimers = new Map();
 const liveLines = [];
@@ -229,9 +230,9 @@ const appendLiveConsole = (event) => {
   renderLiveConsole();
 };
 const appendShell = (event) => {
-  const row = mcpRows.get(event.callId);
-  if (row) {
-    updateRowOutput(row, event);
+  const rows = mcpRows.get(event.callId);
+  if (rows?.size) {
+    for (const row of rows) updateRowOutput(row, event);
   } else if (event.stream === "stdout" && event.callId) {
     const pending = pendingOutputs.get(event.callId) || [];
     pending.push(event);
@@ -243,67 +244,67 @@ const appendShell = (event) => {
   appendLiveConsole(event);
 };
 const appendMcp = (event) => {
-  if (!event.callId) return;
-  let row = mcpRows.get(event.callId);
-  if (!row) {
-    row = document.createElement("article");
-    row.className = `event-row severity-${severityOf(event)}`;
-    row.dataset.workspace = event.workspace || "";
-    const trigger = document.createElement("button");
-    trigger.type = "button";
-    trigger.className = "event";
-    trigger.setAttribute("aria-expanded", "false");
-    const meta = document.createElement("div");
-    meta.className = "meta";
-    const stamp = document.createElement("span");
-    stamp.className = "event-time";
-    stamp.textContent = timeOf(event.timestamp);
-    const source = document.createElement("span");
-    source.className = "event-source";
-    source.textContent = event.source || "gateway";
-    meta.append(stamp, source);
-    const title = document.createElement("strong");
-    title.className = "event-title";
-    title.textContent = event.tool || event.method || "MCP";
-    const state = document.createElement("span");
-    state.className = "event-state";
-    state.textContent = "RUNNING";
-    const output = document.createElement("div");
-    output.className = "event-output";
-    const placeholder = document.createElement("p");
-    placeholder.className = "muted";
-    placeholder.textContent = "Waiting for standard output...";
-    output.append(placeholder);
-    trigger.append(meta, title, state);
-    trigger.addEventListener("click", () => {
-      const expanded = row.classList.toggle("expanded");
-      trigger.setAttribute("aria-expanded", String(expanded));
-    });
-    row.append(trigger, output);
-    mcpRows.set(event.callId, row);
-    mcp.querySelector(":scope > .muted")?.remove();
-    mcp.prepend(row);
+  const row = document.createElement("article");
+  row.className = `event-row severity-${severityOf(event)}`;
+  row.dataset.workspace = event.workspace || "";
+  const trigger = document.createElement("button");
+  trigger.type = "button";
+  trigger.className = "event";
+  trigger.setAttribute("aria-expanded", "false");
+  const meta = document.createElement("div");
+  meta.className = "meta";
+  const stamp = document.createElement("span");
+  stamp.className = "event-time";
+  stamp.textContent = timeOf(event.timestamp);
+  const source = document.createElement("span");
+  source.className = "event-source";
+  source.textContent = event.source || "gateway";
+  meta.append(stamp, source);
+  const title = document.createElement("strong");
+  title.className = "event-title";
+  title.textContent = event.tool || event.method || "MCP";
+  const state = document.createElement("span");
+  state.className = "event-state";
+  state.textContent = (event.status || "observed").toUpperCase();
+  if (Number.isFinite(event.durationMs))
+    state.textContent += ` · ${event.durationMs} ms`;
+  const output = document.createElement("div");
+  output.className = "event-output";
+  const detail = document.createElement("pre");
+  detail.className = "stdout-block";
+  detail.textContent = event.message || "No additional details.";
+  output.append(detail);
+  trigger.append(meta, title, state);
+  trigger.addEventListener("click", () => {
+    const expanded = row.classList.toggle("expanded");
+    trigger.setAttribute("aria-expanded", String(expanded));
+  });
+  row.append(trigger, output);
+  mcpEventRows.add(row);
+  if (event.callId) {
+    const rows = mcpRows.get(event.callId) || new Set();
+    rows.add(row);
+    mcpRows.set(event.callId, rows);
     for (const pending of pendingOutputs.get(event.callId) || [])
       updateRowOutput(row, pending);
     pendingOutputs.delete(event.callId);
-    while (mcpRows.size > 100) {
-      const oldest = mcp.lastElementChild;
-      if (!oldest || oldest === row) break;
-      mcpRows.delete([...mcpRows].find(([, value]) => value === oldest)?.[0]);
-      oldest.remove();
-    }
   }
-  const state = row.querySelector(".event-state");
-  if (event.status === "completed") state.textContent = "COMPLETED";
-  else if (event.status === "failed") state.textContent = "FAILED";
-  else state.textContent = "RUNNING";
-  if (Number.isFinite(event.durationMs))
-    state.textContent += ` · ${event.durationMs} ms`;
-  row.classList.toggle("failed", event.status === "failed");
-  row.classList.toggle("severity-critical", event.status === "failed");
+  mcp.querySelector(":scope > .muted")?.remove();
+  mcp.prepend(row);
   row.hidden = !isWorkspaceEnabled(event.workspace || null);
-  if (row.hidden) return;
-  mcp.querySelector(".empty-events")?.remove();
+  while (mcpEventRows.size > 100) {
+    const oldest = mcp.lastElementChild;
+    if (!oldest || oldest === row) break;
+    mcpEventRows.delete(oldest);
+    const callId = [...mcpRows].find(([, rows]) => rows.has(oldest))?.[0];
+    if (callId) {
+      const rows = mcpRows.get(callId);
+      rows.delete(oldest);
+      if (!rows.size) mcpRows.delete(callId);
+    }
+    oldest.remove();
+  }
+  if (!row.hidden) mcp.querySelector(".empty-events")?.remove();
 };
 const receive = (event) => {
   if (event.type === "mcp") {

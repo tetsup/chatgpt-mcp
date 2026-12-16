@@ -23,6 +23,13 @@ before(async () => {
   await mkdir(path.join(workspaceRoot, "project-b", "worktree-two"), {
     recursive: true,
   });
+  await mkdir(
+    path.join(workspaceRoot, "project-a", "worktree-one", "nested-too-deep"),
+    { recursive: true },
+  );
+  await mkdir(path.join(workspaceRoot, ".hidden-project", "ignored"), {
+    recursive: true,
+  });
   const env = { ...process.env, PORT: "0", WORKSPACE_ROOT: workspaceRoot };
   delete env.SANDBOX_METRICS_URL;
   delete env.SANDBOX_METRICS_TOKEN;
@@ -62,7 +69,7 @@ after(async () => {
   if (workspaceRoot) await rm(workspaceRoot, { recursive: true, force: true });
 });
 
-test("lists project roots and their immediate work directories", async () => {
+test("lists only directories within two levels below the workspace root", async () => {
   const response = await fetch(`${baseUrl}/api/workspaces`);
   assert.equal(response.status, 200);
   const workspaces = (await response.json()).workspaces;
@@ -131,6 +138,35 @@ test("does not attribute paths outside the workspace mount", async () => {
   const status = await (await fetch(`${baseUrl}/api/status`)).json();
   assert.equal(status.eventsReceived, before.eventsReceived + 1);
   await reader.cancel();
+});
+
+test("keeps MCP activity visible when the producer omits callId", async () => {
+  const before = await (await fetch(`${baseUrl}/api/status`)).json();
+  const controller = new AbortController();
+  const stream = await fetch(`${baseUrl}/api/events`, {
+    headers: { "last-event-id": String(before.eventsReceived) },
+    signal: controller.signal,
+  });
+  const reader = stream.body.getReader();
+  await reader.read();
+
+  const response = await fetch(`${baseUrl}/api/events`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({
+      type: "mcp",
+      source: "legacy-gateway",
+      method: "tools/call",
+      tool: "read_file",
+      status: "failed",
+    }),
+  });
+  assert.equal(response.status, 202);
+  const frame = await reader.read();
+  const text = new TextDecoder().decode(frame.value);
+  assert.match(text, /"callId":"event-/);
+  assert.match(text, /"tool":"read_file"/);
+  controller.abort();
 });
 
 test("rejects unsupported event types", async () => {
