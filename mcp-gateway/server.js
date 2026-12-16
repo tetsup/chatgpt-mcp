@@ -1,4 +1,5 @@
 import http from "node:http";
+import path from "node:path";
 import { timingSafeEqual } from "node:crypto";
 
 const hopByHopHeaders = new Set([
@@ -28,7 +29,40 @@ function parseJsonMessages(body) {
   }
 }
 
-function requestDescription(message) {
+function workspacePathOf(args) {
+  const root = path.resolve(process.env.WORKSPACE_ROOT || "/workspace");
+  const candidates = [
+    "cwd",
+    "working_directory",
+    "path",
+    "directory",
+    "file_path",
+    "dir_path",
+  ]
+    .map((key) => args?.[key])
+    .filter((value) => typeof value === "string");
+  for (const command of [args?.command, args?.input]) {
+    if (typeof command !== "string") continue;
+    for (const match of command.matchAll(/\/workspace\/[^\s"'`;&|]+/g))
+      candidates.push(match[0]);
+  }
+  for (const candidate of candidates) {
+    if (!path.isAbsolute(candidate)) continue;
+    const absolute = path.resolve(candidate);
+    const relative = path.relative(root, absolute);
+    if (
+      relative &&
+      relative !== ".." &&
+      !relative.startsWith(`..${path.sep}`) &&
+      !path.isAbsolute(relative)
+    ) {
+      return absolute;
+    }
+  }
+  return undefined;
+}
+
+function requestDescription(message, callId) {
   if (
     !message ||
     typeof message !== "object" ||
@@ -38,16 +72,19 @@ function requestDescription(message) {
   }
   return {
     id: message.id,
+    callId,
     method: message.method,
     tool: message.method === "tools/call" ? message.params?.name : undefined,
-    command: typeof message.params?.arguments?.command === "string"
-      ? message.params.arguments.command.slice(0, 2000)
-      : typeof message.params?.arguments?.input === "string"
-        ? message.params.arguments.input.slice(0, 2000)
-        : undefined,
+    command:
+      typeof message.params?.arguments?.command === "string"
+        ? message.params.arguments.command.slice(0, 2000)
+        : typeof message.params?.arguments?.input === "string"
+          ? message.params.arguments.input.slice(0, 2000)
+          : undefined,
     pid: Number.isSafeInteger(message.params?.arguments?.pid)
       ? message.params.arguments.pid
       : undefined,
+    workspacePath: workspacePathOf(message.params?.arguments),
   };
 }
 
@@ -78,24 +115,40 @@ function emitProcessOutput(emit, description, message, processCommands) {
   const result = message?.result;
   const output = Array.isArray(result?.content)
     ? result.content
-        .filter((item) => item?.type === "text" && typeof item.text === "string")
+        .filter(
+          (item) => item?.type === "text" && typeof item.text === "string",
+        )
         .map((item) => item.text)
         .join("\n")
     : "";
   if (!output) return;
-  const text = output.length > 16000
-    ? `${output.slice(0, 16000)}\n[output truncated by Command Center]`
-    : output;
+  const text =
+    output.length > 16000
+      ? `${output.slice(0, 16000)}\n[output truncated by Command Center]`
+      : output;
   const startedPid = output.match(/\bPID\s+(\d+)\b/i)?.[1];
-  if (description.tool === "start_process" && description.command && startedPid) {
-    processCommands.set(Number(startedPid), description.command);
-    if (processCommands.size > 256) processCommands.delete(processCommands.keys().next().value);
+  if (
+    description.tool === "start_process" &&
+    description.command &&
+    startedPid
+  ) {
+    processCommands.set(Number(startedPid), {
+      command: description.command,
+      workspacePath: description.workspacePath,
+    });
+    if (processCommands.size > 256)
+      processCommands.delete(processCommands.keys().next().value);
   }
   emit({
     type: "shell",
     source: "desktop-commander",
     tool: description.tool,
-    command: description.command || processCommands.get(description.pid),
+    command:
+      description.command || processCommands.get(description.pid)?.command,
+    callId: description.callId,
+    workspacePath:
+      description.workspacePath ||
+      processCommands.get(description.pid)?.workspacePath,
     stream: result?.isError ? "stderr" : "stdout",
     status: result?.isError ? "failed" : "completed",
     message: text,
@@ -111,6 +164,7 @@ export function createGatewayServer({
   if (!apiKey) throw new Error("apiKey is required");
   const upstream = new URL(upstreamUrl);
   const processCommands = new Map();
+  let callSequence = 0;
 
   const emit = (event) => {
     Promise.resolve(
@@ -210,6 +264,8 @@ export function createGatewayServer({
             for (const [id, description] of pending) {
               pending.delete(id);
               emit({
+                callId: description.callId,
+                workspacePath: description.workspacePath,
                 tool: description.tool || description.method,
                 method: description.method,
                 status: failed ? "failed" : "completed",
@@ -232,6 +288,8 @@ export function createGatewayServer({
             const failed = Boolean(message.error || message.result?.isError);
             emitProcessOutput(emit, description, message, processCommands);
             emit({
+              callId: description.callId,
+              workspacePath: description.workspacePath,
               tool: description.tool || description.method,
               method: description.method,
               status: failed ? "failed" : "completed",
@@ -243,6 +301,8 @@ export function createGatewayServer({
             for (const [id, description] of pending) {
               pending.delete(id);
               emit({
+                callId: description.callId,
+                workspacePath: description.workspacePath,
                 tool: description.tool || description.method,
                 method: description.method,
                 status: "failed",
@@ -281,7 +341,10 @@ export function createGatewayServer({
             Buffer.concat(requestChunks).toString("utf8"),
           );
           for (const message of messages) {
-            const description = requestDescription(message);
+            const description = requestDescription(
+              message,
+              `call-${++callSequence}`,
+            );
             if (!description) continue;
             if (description.id !== undefined && description.id !== null) {
               pending.set(String(description.id), {
@@ -290,6 +353,8 @@ export function createGatewayServer({
               });
             }
             emit({
+              callId: description.callId,
+              workspacePath: description.workspacePath,
               tool: description.tool || description.method,
               method: description.method,
               status: "started",
@@ -303,6 +368,7 @@ export function createGatewayServer({
 
     proxyReq.on("error", (error) => {
       emit({
+        callId: undefined,
         tool: "upstream",
         status: "failed",
         message: `Upstream connection failed: ${error.code || "error"}`,

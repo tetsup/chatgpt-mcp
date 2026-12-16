@@ -54,18 +54,27 @@ before(async () => {
       );
       return;
     }
-    if (["read_process_output", "start_process"].includes(message.params?.name)) {
+    if (
+      ["read_process_output", "start_process"].includes(message.params?.name)
+    ) {
       res.writeHead(200, { "content-type": "application/json" });
-      res.end(JSON.stringify({
-        jsonrpc: "2.0",
-        id: message.id,
-        result: { content: [{
-          type: "text",
-          text: message.params.name === "start_process"
-            ? "Process started with PID 123\nreal stdout"
-            : "real stdout\nsecond line",
-        }] },
-      }));
+      res.end(
+        JSON.stringify({
+          jsonrpc: "2.0",
+          id: message.id,
+          result: {
+            content: [
+              {
+                type: "text",
+                text:
+                  message.params.name === "start_process"
+                    ? "Process started with PID 123\nreal stdout"
+                    : "real stdout\nsecond line",
+              },
+            ],
+          },
+        }),
+      );
       return;
     }
     if (req.headers.accept?.includes("text/event-stream")) {
@@ -101,57 +110,48 @@ test("health check does not require authentication", async () => {
   assert.deepEqual(await response.json(), { status: "ok" });
 });
 
-test(
-  "rejects authority-form and absolute-form request targets without contacting upstream",
-  async () => {
-    for (const path of [
-      "//127.0.0.1:1/mcp",
-      "http://127.0.0.1:1/mcp",
-    ]) {
-      const beforeCount = upstreamRequestCount;
-      const response = await new Promise((resolve, reject) => {
-        const request = http.request(
-          baseUrl,
-          {
-            method: "POST",
-            path,
-            headers: { authorization: "Bearer test-secret" },
-          },
-          resolve,
-        );
-        request.on("error", reject);
-        request.end();
-      });
-      assert.equal(response.statusCode, 400);
-      response.resume();
-      await new Promise((resolve) => response.on("end", resolve));
-      assert.equal(upstreamRequestCount, beforeCount);
-    }
-  },
-);
-
-test(
-  "forwards only the fixed upstream endpoint and drops incoming query strings",
-  async () => {
+test("rejects authority-form and absolute-form request targets without contacting upstream", async () => {
+  for (const path of ["//127.0.0.1:1/mcp", "http://127.0.0.1:1/mcp"]) {
     const beforeCount = upstreamRequestCount;
-    const response = await fetch(
-      `${baseUrl}/mcp?target=http%3A%2F%2F127.0.0.1%3A1%2Fadmin`,
-      {
-        method: "POST",
-        headers: {
-          authorization: "Bearer test-secret",
-          "content-type": "application/json",
+    const response = await new Promise((resolve, reject) => {
+      const request = http.request(
+        baseUrl,
+        {
+          method: "POST",
+          path,
+          headers: { authorization: "Bearer test-secret" },
         },
-        body: JSON.stringify({ jsonrpc: "2.0", id: 45, method: "tools/list" }),
-      },
-    );
+        resolve,
+      );
+      request.on("error", reject);
+      request.end();
+    });
+    assert.equal(response.statusCode, 400);
+    response.resume();
+    await new Promise((resolve) => response.on("end", resolve));
+    assert.equal(upstreamRequestCount, beforeCount);
+  }
+});
 
-    assert.equal(response.status, 200);
-    await response.json();
-    assert.equal(upstreamRequestCount, beforeCount + 1);
-    assert.equal(upstreamRequestTarget, "/mcp");
-  },
-);
+test("forwards only the fixed upstream endpoint and drops incoming query strings", async () => {
+  const beforeCount = upstreamRequestCount;
+  const response = await fetch(
+    `${baseUrl}/mcp?target=http%3A%2F%2F127.0.0.1%3A1%2Fadmin`,
+    {
+      method: "POST",
+      headers: {
+        authorization: "Bearer test-secret",
+        "content-type": "application/json",
+      },
+      body: JSON.stringify({ jsonrpc: "2.0", id: 45, method: "tools/list" }),
+    },
+  );
+
+  assert.equal(response.status, 200);
+  await response.json();
+  assert.equal(upstreamRequestCount, beforeCount + 1);
+  assert.equal(upstreamRequestTarget, "/mcp");
+});
 
 test("rejects requests without the configured bearer token", async () => {
   const response = await fetch(`${baseUrl}/mcp`, { method: "POST" });
@@ -204,7 +204,13 @@ test("publishes real Desktop Commander output with the executed command", async 
       jsonrpc: "2.0",
       id: 45,
       method: "tools/call",
-      params: { name: "start_process", arguments: { command: "printf 'hello world'" } },
+      params: {
+        name: "start_process",
+        arguments: {
+          command:
+            "cd /workspace/project-a/worktree-one && printf 'hello world'",
+        },
+      },
     }),
   });
   assert.equal(response.status, 200);
@@ -214,7 +220,15 @@ test("publishes real Desktop Commander output with the executed command", async 
   assert.ok(output);
   assert.equal(output.source, "desktop-commander");
   assert.match(output.message, /real stdout/);
-  assert.equal(output.command, "printf 'hello world'");
+  assert.equal(
+    output.command,
+    "cd /workspace/project-a/worktree-one && printf 'hello world'",
+  );
+  assert.equal(output.workspacePath, "/workspace/project-a/worktree-one");
+  const started = events.find((event) => event.status === "started");
+  const completed = events.find((event) => event.status === "completed");
+  assert.equal(output.callId, started.callId);
+  assert.equal(completed.callId, started.callId);
 
   await fetch(`${baseUrl}/mcp`, {
     method: "POST",
@@ -231,7 +245,11 @@ test("publishes real Desktop Commander output with the executed command", async 
   });
   await new Promise((resolve) => setImmediate(resolve));
   const followup = events.filter((event) => event.type === "shell").at(-1);
-  assert.equal(followup.command, "printf 'hello world'");
+  assert.equal(
+    followup.command,
+    "cd /workspace/project-a/worktree-one && printf 'hello world'",
+  );
+  assert.equal(followup.workspacePath, "/workspace/project-a/worktree-one");
   assert.equal(JSON.stringify(events).includes('"pid":123'), false);
 });
 

@@ -1,19 +1,27 @@
 import http from "node:http";
 import os from "node:os";
-import { readFile } from "node:fs/promises";
+import { readFile, readdir } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
 import path from "node:path";
 
 const root = path.dirname(fileURLToPath(import.meta.url));
 const publicRoot = path.resolve(root, "public");
+const workspaceRoot = path.resolve(process.env.WORKSPACE_ROOT || "/workspace");
 const port = Number(process.env.PORT || 8788);
 const clients = new Set();
 const history = [];
 const maxHistory = 500;
 const startedAt = Date.now();
 let sequence = 0;
-let sandbox = { status: "connecting", metrics: null, lastSuccessAt: null, reason: null };
+let sandbox = {
+  status: "connecting",
+  metrics: null,
+  lastSuccessAt: null,
+  reason: null,
+};
 let previousCpuSample = null;
+let workspaceCache = [];
+let workspaceCacheAt = 0;
 
 function publish(event) {
   const item = {
@@ -45,7 +53,12 @@ async function refreshSandbox() {
   const endpoint = process.env.SANDBOX_METRICS_URL;
   const token = process.env.SANDBOX_METRICS_TOKEN;
   if (!endpoint || !token) {
-    sandbox = { status: "not_configured", metrics: null, lastSuccessAt: null, reason: "metrics endpoint or token is not configured" };
+    sandbox = {
+      status: "not_configured",
+      metrics: null,
+      lastSuccessAt: null,
+      reason: "metrics endpoint or token is not configured",
+    };
     return;
   }
 
@@ -55,17 +68,32 @@ async function refreshSandbox() {
       signal: AbortSignal.timeout(2500),
     });
     if (!response.ok) {
-      sandbox = { ...sandbox, status: "unavailable", reason: `metrics_http_${response.status}` };
+      sandbox = {
+        ...sandbox,
+        status: "unavailable",
+        reason: `metrics_http_${response.status}`,
+      };
       return;
     }
     const metrics = await response.json();
     const now = Date.now();
     let cpuPercent = null;
-    if (Number.isFinite(metrics.cpuUsageMicros) && Number.isFinite(metrics.cpuLimitCores) && metrics.cpuLimitCores > 0 && previousCpuSample) {
+    if (
+      Number.isFinite(metrics.cpuUsageMicros) &&
+      Number.isFinite(metrics.cpuLimitCores) &&
+      metrics.cpuLimitCores > 0 &&
+      previousCpuSample
+    ) {
       const elapsedMicros = (now - previousCpuSample.at) * 1000;
       const usedMicros = metrics.cpuUsageMicros - previousCpuSample.usage;
       if (elapsedMicros > 0 && usedMicros >= 0) {
-        cpuPercent = Math.min(100, Math.max(0, (usedMicros / elapsedMicros / metrics.cpuLimitCores) * 100));
+        cpuPercent = Math.min(
+          100,
+          Math.max(
+            0,
+            (usedMicros / elapsedMicros / metrics.cpuLimitCores) * 100,
+          ),
+        );
       }
     }
     if (Number.isFinite(metrics.cpuUsageMicros)) {
@@ -80,7 +108,9 @@ async function refreshSandbox() {
         platform: String(metrics.platform || "unknown"),
         uptimeSeconds: safeInteger(metrics.uptimeSeconds),
         cpuPercent,
-        cpuLimitCores: Number.isFinite(metrics.cpuLimitCores) ? metrics.cpuLimitCores : null,
+        cpuLimitCores: Number.isFinite(metrics.cpuLimitCores)
+          ? metrics.cpuLimitCores
+          : null,
         memoryBytes: safeInteger(metrics.memoryBytes),
         memoryLimitBytes: safeInteger(metrics.memoryLimitBytes),
         processCount: safeInteger(metrics.processCount),
@@ -89,20 +119,103 @@ async function refreshSandbox() {
       },
     };
   } catch (error) {
-    sandbox = { ...sandbox, status: "unavailable", reason: error.name === "TimeoutError" ? "metrics_timeout" : "metrics_connection_failed" };
+    sandbox = {
+      ...sandbox,
+      status: "unavailable",
+      reason:
+        error.name === "TimeoutError"
+          ? "metrics_timeout"
+          : "metrics_connection_failed",
+    };
   }
 }
 
+async function listWorkspaces() {
+  const projects = await readdir(workspaceRoot, { withFileTypes: true });
+  const workspaces = [];
+  for (const project of projects) {
+    if (!project.isDirectory() || project.name.startsWith(".")) continue;
+    const projectPath = path.join(workspaceRoot, project.name);
+    let children;
+    try {
+      children = await readdir(projectPath, { withFileTypes: true });
+    } catch {
+      continue;
+    }
+    workspaces.push({
+      id: project.name,
+      label: project.name,
+      project: project.name,
+      kind: "project",
+    });
+    for (const child of children) {
+      if (!child.isDirectory() || child.name.startsWith(".")) continue;
+      workspaces.push({
+        id: `${project.name}/${child.name}`,
+        label: child.name,
+        project: project.name,
+        kind: "workspace",
+      });
+    }
+  }
+  return workspaces.sort((a, b) => a.id.localeCompare(b.id));
+}
+
+async function getWorkspaces() {
+  if (Date.now() - workspaceCacheAt > 10000) {
+    try {
+      workspaceCache = await listWorkspaces();
+    } catch {
+      workspaceCache = [];
+    }
+    workspaceCacheAt = Date.now();
+  }
+  return workspaceCache;
+}
+
+function workspaceForPath(value, workspaces) {
+  if (
+    typeof value !== "string" ||
+    !path.isAbsolute(value) ||
+    value.includes("\0")
+  )
+    return null;
+  const absolute = path.resolve(workspaceRoot, value);
+  const relative = path.relative(workspaceRoot, absolute);
+  if (
+    !relative ||
+    relative === ".." ||
+    relative.startsWith(`..${path.sep}`) ||
+    path.isAbsolute(relative)
+  )
+    return null;
+  const normalized = relative.split(path.sep).join("/");
+  return (
+    workspaces
+      .filter(
+        (workspace) =>
+          normalized === workspace.id ||
+          normalized.startsWith(`${workspace.id}/`),
+      )
+      .sort((a, b) => b.id.length - a.id.length)[0]?.id || null
+  );
+}
+
 function statusSnapshot() {
-  const mcpCalls = history.filter((event) => event.type === "mcp" && event.method === "tools/call");
-  const completed = mcpCalls.filter((event) => event.status === "completed").length;
+  const mcpCalls = history.filter(
+    (event) => event.type === "mcp" && event.method === "tools/call",
+  );
+  const completed = mcpCalls.filter(
+    (event) => event.status === "completed",
+  ).length;
   const failed = mcpCalls.filter((event) => event.status === "failed").length;
   return {
     uptimeSeconds: Math.floor((Date.now() - startedAt) / 1000),
     activeClients: clients.size,
     eventsReceived: sequence,
     shellEvents: history.filter((event) => event.type === "shell").length,
-    mcpCallsStarted: mcpCalls.filter((event) => event.status === "started").length,
+    mcpCallsStarted: mcpCalls.filter((event) => event.status === "started")
+      .length,
     mcpCallsCompleted: completed,
     mcpCallsFailed: failed,
     lastEventAt: history.at(-1)?.timestamp || null,
@@ -128,6 +241,10 @@ const server = http.createServer(async (req, res) => {
     return json(res, 200, sandbox);
   }
 
+  if (url.pathname === "/api/workspaces" && req.method === "GET") {
+    return json(res, 200, { workspaces: await getWorkspaces() });
+  }
+
   if (url.pathname === "/api/events" && req.method === "GET") {
     res.writeHead(200, {
       "content-type": "text/event-stream",
@@ -151,22 +268,48 @@ const server = http.createServer(async (req, res) => {
     let body = "";
     for await (const chunk of req) {
       body += chunk;
-      if (body.length > 65536) return json(res, 413, { error: "event too large" });
+      if (body.length > 65536)
+        return json(res, 413, { error: "event too large" });
     }
     try {
       const event = JSON.parse(body);
-      if (!event || typeof event !== "object" || Array.isArray(event)) throw new Error("event must be an object");
-      if (!["mcp", "shell"].includes(event.type)) throw new Error("unsupported event type");
+      if (!event || typeof event !== "object" || Array.isArray(event))
+        throw new Error("event must be an object");
+      if (!["mcp", "shell"].includes(event.type))
+        throw new Error("unsupported event type");
       const normalized = {
         type: event.type,
-        source: typeof event.source === "string" ? event.source.slice(0, 80) : "unknown",
-        tool: typeof event.tool === "string" ? event.tool.slice(0, 120) : undefined,
-        command: typeof event.command === "string" ? event.command.slice(0, 2000) : undefined,
-        method: typeof event.method === "string" ? event.method.slice(0, 120) : undefined,
-        status: typeof event.status === "string" ? event.status.slice(0, 40) : undefined,
+        source:
+          typeof event.source === "string"
+            ? event.source.slice(0, 80)
+            : "unknown",
+        tool:
+          typeof event.tool === "string" ? event.tool.slice(0, 120) : undefined,
+        command:
+          typeof event.command === "string"
+            ? event.command.slice(0, 2000)
+            : undefined,
+        method:
+          typeof event.method === "string"
+            ? event.method.slice(0, 120)
+            : undefined,
+        status:
+          typeof event.status === "string"
+            ? event.status.slice(0, 40)
+            : undefined,
         stream: event.stream === "stderr" ? "stderr" : "stdout",
-        durationMs: Number.isFinite(event.durationMs) ? Math.max(0, event.durationMs) : undefined,
-        message: typeof event.message === "string" ? event.message.slice(0, 16000) : "",
+        durationMs: Number.isFinite(event.durationMs)
+          ? Math.max(0, event.durationMs)
+          : undefined,
+        message:
+          typeof event.message === "string"
+            ? event.message.slice(0, 16000)
+            : "",
+        callId:
+          typeof event.callId === "string"
+            ? event.callId.slice(0, 120)
+            : undefined,
+        workspace: workspaceForPath(event.workspacePath, await getWorkspaces()),
       };
       publish(normalized);
       return json(res, 202, { accepted: true, id: sequence });
@@ -177,7 +320,8 @@ const server = http.createServer(async (req, res) => {
 
   const requested = url.pathname === "/" ? "/index.html" : url.pathname;
   const file = path.resolve(publicRoot, `.${requested}`);
-  if (!file.startsWith(publicRoot + path.sep)) return json(res, 403, { error: "forbidden" });
+  if (!file.startsWith(publicRoot + path.sep))
+    return json(res, 403, { error: "forbidden" });
   try {
     const content = await readFile(file);
     res.writeHead(200, {
@@ -199,7 +343,9 @@ const keepalive = setInterval(() => {
 const sandboxPoll = setInterval(refreshSandbox, 3000).unref();
 refreshSandbox();
 
-server.listen(port, "0.0.0.0", () => console.log(`Command Center listening on :${server.address().port}`));
+server.listen(port, "0.0.0.0", () =>
+  console.log(`Command Center listening on :${server.address().port}`),
+);
 
 function shutdown() {
   clearInterval(keepalive);
