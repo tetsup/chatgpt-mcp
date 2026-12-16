@@ -23,13 +23,17 @@ body {
     Menlo,
     Consolas,
     monospace;
-  min-height: 100vh;
+  height: 100vh;
+  height: 100dvh;
+  overflow: hidden;
 }
 .console {
   max-width: 1500px;
+  height: 100vh;
+  height: 100dvh;
+  min-height: 0;
   margin: auto;
   padding: 16px;
-  min-height: 100vh;
   display: flex;
   flex-direction: column;
   gap: 12px;
@@ -106,10 +110,11 @@ time {
 .panels {
   display: grid;
   grid-template-columns: minmax(0, 1.8fr) minmax(230px, 1fr);
-  grid-template-rows: minmax(240px, 1.4fr) minmax(180px, 0.8fr);
+  grid-template-rows: minmax(0, 1.4fr) minmax(0, 0.8fr);
   gap: 10px;
   flex: 1;
-  min-height: 480px;
+  min-height: 0;
+  overflow: hidden;
 }
 .panel {
   min-height: 0;
@@ -177,6 +182,21 @@ time {
 .line .message {
   white-space: pre-wrap;
 }
+.line,
+.event {
+  max-height: 4.8em;
+  overflow: hidden;
+  cursor: pointer;
+}
+.line.expanded,
+.event.expanded {
+  max-height: none;
+}
+.line:focus-visible,
+.event:focus-visible {
+  outline: 1px solid var(--cyan);
+  outline-offset: 2px;
+}
 .event {
   padding: 7px 0;
   border-bottom: 1px solid #172b38;
@@ -196,9 +216,11 @@ time {
   font-weight: 500;
 }
 .system-content {
+  min-height: 0;
   padding: 12px;
   display: grid;
   gap: 10px;
+  overflow: auto;
 }
 .host,
 .meter-label {
@@ -289,25 +311,22 @@ footer b {
   .metrics strong {
     font-size: 19px;
   }
+  .console {
+    padding: 10px;
+    gap: 8px;
+  }
   .panels {
-    display: flex;
-    flex-direction: column;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: minmax(0, 1.2fr) minmax(0, 0.9fr) minmax(0, 0.9fr);
     min-height: 0;
+    overflow: hidden;
   }
   .panel {
-    min-height: 150px;
+    min-height: 0;
   }
   .shell-panel {
-    min-height: 290px;
-    order: 0;
-  }
-  .mcp-panel {
-    min-height: 190px;
-    order: 1;
-  }
-  .system-panel {
-    min-height: 170px;
-    order: 2;
+    grid-row: auto;
   }
   .line {
     grid-template-columns: 60px 35px 1fr;

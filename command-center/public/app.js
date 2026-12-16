@@ -28,6 +28,10 @@ const appendShell = (event) => {
   if (shell.querySelector(".muted")) shell.replaceChildren();
   const row = document.createElement("p");
   row.className = `line ${event.stream === "stderr" ? "stderr" : ""}`;
+  row.tabIndex = 0;
+  row.setAttribute("role", "button");
+  row.setAttribute("aria-expanded", "false");
+  row.title = "Click to expand or collapse";
   for (const [className, value] of [
     ["stamp", timeOf(event.timestamp)],
     ["kind", event.tool || "PROCESS"],
@@ -46,6 +50,10 @@ const appendMcp = (event) => {
   if (mcp.querySelector(".muted")) mcp.replaceChildren();
   const row = document.createElement("div");
   row.className = `event ${event.status === "failed" ? "failed" : ""}`;
+  row.tabIndex = 0;
+  row.setAttribute("role", "button");
+  row.setAttribute("aria-expanded", "false");
+  row.title = "Click to expand or collapse";
   const meta = document.createElement("div");
   meta.className = "meta";
   const stamp = document.createElement("span");
@@ -62,6 +70,21 @@ const appendMcp = (event) => {
   mcp.prepend(row);
   while (mcp.children.length > 100) mcp.lastElementChild.remove();
 };
+const toggleItem = (item) => {
+  const expanded = item.classList.toggle("expanded");
+  item.setAttribute("aria-expanded", String(expanded));
+};
+document.addEventListener("click", (event) => {
+  const item = event.target.closest(".line, .event");
+  if (item) toggleItem(item);
+});
+document.addEventListener("keydown", (event) => {
+  if ((event.key === "Enter" || event.key === " ") &&
+      event.target.matches(".line, .event")) {
+    event.preventDefault();
+    toggleItem(event.target);
+  }
+});
 const receive = (event) => {
   if (event.type === "shell") appendShell(event);
   else if (event.type === "mcp") appendMcp(event);
