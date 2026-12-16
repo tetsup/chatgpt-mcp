@@ -54,6 +54,7 @@ test("counts only ingested events and strips unrecognized fields", async () => {
       type: "shell",
       source: "desktop-commander",
       tool: "read_process_output",
+      command: "printf 'hello world'",
       stream: "stdout",
       message: "actual process output",
       arguments: { secret: "must not be retained" },
@@ -89,10 +90,11 @@ test("tracks live SSE clients and streams real ingested events", async () => {
   await fetch(`${baseUrl}/api/events`, {
     method: "POST",
     headers: { "content-type": "application/json" },
-    body: JSON.stringify({ type: "mcp", source: "test-gateway", method: "tools/call", status: "started", tool: "list_files" }),
+    body: JSON.stringify({ type: "mcp", source: "test-gateway", method: "tools/call", status: "started", tool: "list_files", command: "printf 'hello world'" }),
   });
   const frame = await reader.read();
   assert.match(new TextDecoder().decode(frame.value), /list_files/);
+  assert.match(new TextDecoder().decode(frame.value), /printf 'hello world'/);
 
   controller.abort();
   await delay(20);

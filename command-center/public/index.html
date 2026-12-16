@@ -26,22 +26,26 @@
         <article><small>MCP TOOL CALLS</small><strong id="tool-count">0</strong></article>
       </section>
       <section class="panels">
-        <article class="panel shell-panel">
-          <div class="panel-head">
-            <span><b>01</b> DESKTOP COMMANDER OUTPUT</span>
-            <em class="live">LIVE / REAL OUTPUT</em>
-          </div>
-          <div class="terminal" id="shell-log" aria-live="polite">
-            <p class="muted">Waiting for actual process output from Desktop Commander...</p>
-          </div>
-        </article>
-        <article class="panel mcp-panel">
-          <div class="panel-head">
-            <span><b>02</b> MCP ACTIVITY</span>
-            <em>OBSERVED AT GATEWAY</em>
-          </div>
-          <div class="event-list" id="mcp-log">
+        <article class="panel activity-panel">
+          <button class="panel-head activity-toggle" id="activity-toggle" type="button"
+            aria-expanded="false" aria-controls="commander-drawer">
+            <span><b>01</b> MCP ACTIVITY</span>
+            <span class="toggle-meta"><em>OBSERVED AT GATEWAY</em><i aria-hidden="true">⌄</i></span>
+          </button>
+          <div class="event-list" id="mcp-log" aria-live="polite">
             <p class="muted">Waiting for MCP requests...</p>
+          </div>
+          <section class="commander-drawer" id="commander-drawer" aria-hidden="true">
+            <div class="drawer-head"><span>DESKTOP COMMANDER OUTPUT</span><em class="live">LIVE / REAL OUTPUT</em></div>
+            <div class="terminal" id="shell-log" aria-live="polite">
+              <p class="muted">Waiting for actual process output from Desktop Commander...</p>
+            </div>
+          </section>
+        </article>
+        <article class="panel console-panel">
+          <div class="panel-head"><span><b>02</b> LIVE CONSOLE</span><em class="live">STREAM / TAIL</em></div>
+          <div class="live-console" id="live-console" aria-live="polite">
+            <p class="muted">Waiting for command output...</p>
           </div>
         </article>
         <article class="panel system-panel">
