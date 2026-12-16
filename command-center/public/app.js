@@ -1,5 +1,12 @@
 const shell = document.querySelector("#shell-log");
 const mcp = document.querySelector("#mcp-log");
+const liveConsole = document.querySelector("#live-console");
+const severityOf = (event) => {
+  const value = `${event.status || ""} ${event.stream || ""} ${event.message || ""}`.toLowerCase();
+  if (event.status === "failed" || event.stream === "stderr" || /\b(error|fatal|critical|denied|unavailable)\b/.test(value)) return "critical";
+  if (/\b(warn|warning|retry|reconnect|degraded|maintenance|throttl|timeout)\b/.test(value)) return "warning";
+  return "normal";
+};
 const pad = (value) => String(value).padStart(2, "0");
 const timeOf = (value) => {
   const date = new Date(value);
@@ -27,7 +34,11 @@ const formatUptime = (seconds) => {
 const appendShell = (event) => {
   if (shell.querySelector(".muted")) shell.replaceChildren();
   const row = document.createElement("p");
-  row.className = `line ${event.stream === "stderr" ? "stderr" : ""}`;
+  row.className = `line ${event.stream === "stderr" ? "stderr" : ""} severity-${severityOf(event)}`;
+  row.tabIndex = 0;
+  row.setAttribute("role", "button");
+  row.setAttribute("aria-expanded", "false");
+  row.title = "Click to expand or collapse";
   for (const [className, value] of [
     ["stamp", timeOf(event.timestamp)],
     ["kind", event.tool || "PROCESS"],
@@ -41,11 +52,30 @@ const appendShell = (event) => {
   shell.append(row);
   while (shell.children.length > 300) shell.firstElementChild.remove();
   shell.scrollTop = shell.scrollHeight;
+  appendLiveConsole(event);
+};
+const appendLiveConsole = (event) => {
+  if (liveConsole.querySelector(".muted")) liveConsole.replaceChildren();
+  const entry = document.createElement("div");
+  entry.className = `console-entry ${event.stream === "stderr" ? "stderr" : ""}`;
+  const prompt = document.createElement("span");
+  prompt.className = "prompt";
+  prompt.textContent = `$ ${event.command || event.tool || "process"}`;
+  const response = document.createElement("span");
+  response.className = "response";
+  response.textContent = event.message || "(no output)";
+  entry.append(prompt, response);
+  liveConsole.append(entry);
+  while (liveConsole.children.length > 8) liveConsole.firstElementChild.remove();
 };
 const appendMcp = (event) => {
   if (mcp.querySelector(".muted")) mcp.replaceChildren();
   const row = document.createElement("div");
-  row.className = `event ${event.status === "failed" ? "failed" : ""}`;
+  row.className = `event ${event.status === "failed" ? "failed" : ""} severity-${severityOf(event)}`;
+  row.tabIndex = 0;
+  row.setAttribute("role", "button");
+  row.setAttribute("aria-expanded", "false");
+  row.title = "Click to expand or collapse";
   const meta = document.createElement("div");
   meta.className = "meta";
   const stamp = document.createElement("span");
@@ -62,6 +92,29 @@ const appendMcp = (event) => {
   mcp.prepend(row);
   while (mcp.children.length > 100) mcp.lastElementChild.remove();
 };
+const toggleItem = (item) => {
+  const expanded = item.classList.toggle("expanded");
+  item.setAttribute("aria-expanded", String(expanded));
+};
+document.querySelector("#activity-toggle").addEventListener("click", () => {
+  const panel = document.querySelector(".activity-panel");
+  const expanded = panel.classList.toggle("expanded");
+  document.querySelector("#activity-toggle").setAttribute("aria-expanded", String(expanded));
+  const drawer = document.querySelector("#commander-drawer");
+  drawer.setAttribute("aria-hidden", String(!expanded));
+  drawer.inert = !expanded;
+});
+document.addEventListener("click", (event) => {
+  const item = event.target.closest(".line, .event");
+  if (item) toggleItem(item);
+});
+document.addEventListener("keydown", (event) => {
+  if ((event.key === "Enter" || event.key === " ") &&
+      event.target.matches(".line, .event")) {
+    event.preventDefault();
+    toggleItem(event.target);
+  }
+});
 const receive = (event) => {
   if (event.type === "shell") appendShell(event);
   else if (event.type === "mcp") appendMcp(event);
@@ -70,6 +123,7 @@ const connect = () => {
   const stream = new EventSource("/api/events");
   stream.onopen = () => {
     document.querySelector("#connection").textContent = "CONNECTED";
+    document.querySelector(".status").className = "status";
     document.querySelector("#bus-status").textContent = "LIVE";
   };
   stream.onmessage = (message) => {
@@ -81,6 +135,7 @@ const connect = () => {
   };
   stream.onerror = () => {
     document.querySelector("#connection").textContent = "RECONNECTING";
+    document.querySelector(".status").className = "status warning";
     document.querySelector("#bus-status").textContent = "RECONNECTING";
   };
 };
@@ -104,7 +159,8 @@ const refreshSandbox = async () => {
     const status = document.querySelector("#sandbox-status");
     const note = document.querySelector("#telemetry-note");
     status.textContent = state.status.toUpperCase().replaceAll("_", " ");
-    status.className = state.status === "online" ? "live" : "warning";
+    status.className = state.status === "online" ? "live" :
+      (["unavailable", "failed"].includes(state.status) ? "critical" : "warning");
     if (!state.metrics) {
       note.textContent = state.reason || "SANDBOX TELEMETRY UNAVAILABLE";
       return;
@@ -116,9 +172,15 @@ const refreshSandbox = async () => {
     if (Number.isFinite(metrics.cpuPercent)) {
       document.querySelector("#cpu-label").textContent = `${metrics.cpuPercent.toFixed(1)}% / ${metrics.cpuLimitCores.toFixed(2)} cores`;
       document.querySelector("#cpu-bar").style.width = `${metrics.cpuPercent}%`;
+      document.querySelector("#cpu-bar").className = metrics.cpuPercent >= 95 ? "critical" :
+        (metrics.cpuPercent >= 80 ? "warning" : "");
+      document.querySelector("#cpu-label").className = metrics.cpuPercent >= 95 ? "critical" :
+        (metrics.cpuPercent >= 80 ? "warning" : "");
     } else {
       document.querySelector("#cpu-label").textContent = "SAMPLING";
+      document.querySelector("#cpu-label").className = "";
       document.querySelector("#cpu-bar").style.width = "0%";
+      document.querySelector("#cpu-bar").className = "";
     }
     const memoryPercent = metrics.memoryLimitBytes > 0 ?
       metrics.memoryBytes / metrics.memoryLimitBytes * 100 : null;
@@ -127,6 +189,10 @@ const refreshSandbox = async () => {
       `${formatBytes(metrics.memoryBytes)} / ${formatBytes(metrics.memoryLimitBytes)} · ${memoryPercent.toFixed(1)}%`;
     document.querySelector("#memory-bar").style.width = memoryPercent === null ?
       "0%" : `${Math.min(100, memoryPercent)}%`;
+    const memorySeverity = memoryPercent >= 95 ? "critical" :
+      (memoryPercent >= 80 ? "warning" : "");
+    document.querySelector("#memory-bar").className = memorySeverity;
+    document.querySelector("#memory-label").className = memorySeverity;
     document.querySelector("#processes").textContent = metrics.processLimit === null ?
       String(metrics.processCount ?? "--") :
       `${metrics.processCount ?? "--"} / ${metrics.processLimit}`;
@@ -135,6 +201,7 @@ const refreshSandbox = async () => {
       "LIVE CGROUP METRICS";
   } catch {
     document.querySelector("#sandbox-status").textContent = "UNAVAILABLE";
+    document.querySelector("#sandbox-status").className = "critical";
     document.querySelector("#telemetry-note").textContent = "SANDBOX TELEMETRY REQUEST FAILED";
   }
 };

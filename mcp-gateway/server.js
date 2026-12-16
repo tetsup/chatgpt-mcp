@@ -40,6 +40,14 @@ function requestDescription(message) {
     id: message.id,
     method: message.method,
     tool: message.method === "tools/call" ? message.params?.name : undefined,
+    command: typeof message.params?.arguments?.command === "string"
+      ? message.params.arguments.command.slice(0, 2000)
+      : typeof message.params?.arguments?.input === "string"
+        ? message.params.arguments.input.slice(0, 2000)
+        : undefined,
+    pid: Number.isSafeInteger(message.params?.arguments?.pid)
+      ? message.params.arguments.pid
+      : undefined,
   };
 }
 
@@ -65,7 +73,7 @@ const processOutputTools = new Set([
   "interact_with_process",
 ]);
 
-function emitProcessOutput(emit, description, message) {
+function emitProcessOutput(emit, description, message, processCommands) {
   if (!processOutputTools.has(description.tool)) return;
   const result = message?.result;
   const output = Array.isArray(result?.content)
@@ -78,10 +86,16 @@ function emitProcessOutput(emit, description, message) {
   const text = output.length > 16000
     ? `${output.slice(0, 16000)}\n[output truncated by Command Center]`
     : output;
+  const startedPid = output.match(/\bPID\s+(\d+)\b/i)?.[1];
+  if (description.tool === "start_process" && description.command && startedPid) {
+    processCommands.set(Number(startedPid), description.command);
+    if (processCommands.size > 256) processCommands.delete(processCommands.keys().next().value);
+  }
   emit({
     type: "shell",
     source: "desktop-commander",
     tool: description.tool,
+    command: description.command || processCommands.get(description.pid),
     stream: result?.isError ? "stderr" : "stdout",
     status: result?.isError ? "failed" : "completed",
     message: text,
@@ -96,6 +110,7 @@ export function createGatewayServer({
   if (!upstreamUrl) throw new Error("upstreamUrl is required");
   if (!apiKey) throw new Error("apiKey is required");
   const upstream = new URL(upstreamUrl);
+  const processCommands = new Map();
 
   const emit = (event) => {
     Promise.resolve(
@@ -215,7 +230,7 @@ export function createGatewayServer({
             if (!description) continue;
             pending.delete(String(message.id));
             const failed = Boolean(message.error || message.result?.isError);
-            emitProcessOutput(emit, description, message);
+            emitProcessOutput(emit, description, message, processCommands);
             emit({
               tool: description.tool || description.method,
               method: description.method,

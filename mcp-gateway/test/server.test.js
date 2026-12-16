@@ -54,12 +54,17 @@ before(async () => {
       );
       return;
     }
-    if (message.params?.name === "read_process_output") {
+    if (["read_process_output", "start_process"].includes(message.params?.name)) {
       res.writeHead(200, { "content-type": "application/json" });
       res.end(JSON.stringify({
         jsonrpc: "2.0",
         id: message.id,
-        result: { content: [{ type: "text", text: "real stdout\\nsecond line" }] },
+        result: { content: [{
+          type: "text",
+          text: message.params.name === "start_process"
+            ? "Process started with PID 123\nreal stdout"
+            : "real stdout\nsecond line",
+        }] },
       }));
       return;
     }
@@ -187,7 +192,7 @@ test("forwards MCP requests and emits method lifecycle events without arguments"
   assert.equal(JSON.stringify(events).includes("/private/file"), false);
 });
 
-test("publishes real Desktop Commander process output without tool arguments", async () => {
+test("publishes real Desktop Commander output with the executed command", async () => {
   events.length = 0;
   const response = await fetch(`${baseUrl}/mcp`, {
     method: "POST",
@@ -199,7 +204,7 @@ test("publishes real Desktop Commander process output without tool arguments", a
       jsonrpc: "2.0",
       id: 45,
       method: "tools/call",
-      params: { name: "read_process_output", arguments: { pid: 123 } },
+      params: { name: "start_process", arguments: { command: "printf 'hello world'" } },
     }),
   });
   assert.equal(response.status, 200);
@@ -209,6 +214,24 @@ test("publishes real Desktop Commander process output without tool arguments", a
   assert.ok(output);
   assert.equal(output.source, "desktop-commander");
   assert.match(output.message, /real stdout/);
+  assert.equal(output.command, "printf 'hello world'");
+
+  await fetch(`${baseUrl}/mcp`, {
+    method: "POST",
+    headers: {
+      authorization: "Bearer test-secret",
+      "content-type": "application/json",
+    },
+    body: JSON.stringify({
+      jsonrpc: "2.0",
+      id: 46,
+      method: "tools/call",
+      params: { name: "read_process_output", arguments: { pid: 123 } },
+    }),
+  });
+  await new Promise((resolve) => setImmediate(resolve));
+  const followup = events.filter((event) => event.type === "shell").at(-1);
+  assert.equal(followup.command, "printf 'hello world'");
   assert.equal(JSON.stringify(events).includes('"pid":123'), false);
 });
 

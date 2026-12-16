@@ -161,6 +161,7 @@ const server = http.createServer(async (req, res) => {
         type: event.type,
         source: typeof event.source === "string" ? event.source.slice(0, 80) : "unknown",
         tool: typeof event.tool === "string" ? event.tool.slice(0, 120) : undefined,
+        command: typeof event.command === "string" ? event.command.slice(0, 2000) : undefined,
         method: typeof event.method === "string" ? event.method.slice(0, 120) : undefined,
         status: typeof event.status === "string" ? event.status.slice(0, 40) : undefined,
         stream: event.stream === "stderr" ? "stderr" : "stdout",
