@@ -1,6 +1,6 @@
 # MCP Gateway
 
-A small authenticated Streamable HTTP reverse proxy between the OpenAI tunnel and Desktop Commander. It forwards MCP traffic without changing the JSON-RPC payload and emits method/tool lifecycle metadata to Command Center.
+A small authenticated Streamable HTTP reverse proxy between the OpenAI tunnel and Desktop Commander. It forwards MCP traffic without changing the JSON-RPC payload and emits observed method/tool lifecycle events to Command Center.
 
 ## Configuration
 
@@ -9,7 +9,9 @@ A small authenticated Streamable HTTP reverse proxy between the OpenAI tunnel an
 - `SUPERGATEWAY_API_KEY` — required bearer token; must match the key configured on the tunnel client.
 - `COMMAND_CENTER_EVENTS_URL` — optional event ingestion URL.
 
-The gateway accepts `/mcp` only, plus an unauthenticated `/healthz` health check. It forwards GET, POST, and DELETE requests, including MCP session headers and streaming responses. Tool arguments and response contents are deliberately excluded from event records.
+The gateway accepts `/mcp` only, plus an unauthenticated `/healthz` health check. It forwards GET, POST, and DELETE requests, including MCP session headers and streaming responses. Tool arguments are never included in telemetry.
+
+For the Desktop Commander process tools `start_process`, `read_process_output`, and `interact_with_process`, text result blocks are additionally emitted as shell-output events. Each result is capped at 16 KiB. Other tool results, including file-read results, are not copied to the dashboard.
 
 ## Local tests
 

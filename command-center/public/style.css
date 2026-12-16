@@ -318,3 +318,40 @@ footer b {
     font-size: 8px;
   }
 }
+
+.status .warning,
+.panel-head em.warning {
+  color: var(--amber);
+}
+.panel-head em.live {
+  color: var(--green);
+}
+.line {
+  grid-template-columns: 74px minmax(90px, 150px) minmax(0, 1fr);
+}
+.line .kind {
+  color: var(--cyan);
+  overflow-wrap: anywhere;
+}
+.line .message {
+  min-width: 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.event.failed strong,
+.line.stderr .kind {
+  color: var(--amber);
+}
+#cpu-bar {
+  background: var(--green);
+  box-shadow: 0 0 8px var(--green);
+}
+#memory-bar {
+  background: var(--cyan);
+}
+@media (max-width: 650px) {
+  .line {
+    grid-template-columns: 58px minmax(64px, 90px) minmax(0, 1fr);
+    font-size: 9px;
+  }
+}
