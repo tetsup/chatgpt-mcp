@@ -23,6 +23,13 @@ before(async () => {
   await mkdir(path.join(workspaceRoot, "project-b", "worktree-two"), {
     recursive: true,
   });
+  await mkdir(
+    path.join(workspaceRoot, "project-a", "worktree-one", "nested-too-deep"),
+    { recursive: true },
+  );
+  await mkdir(path.join(workspaceRoot, ".hidden-project", "ignored"), {
+    recursive: true,
+  });
   const env = { ...process.env, PORT: "0", WORKSPACE_ROOT: workspaceRoot };
   delete env.SANDBOX_METRICS_URL;
   delete env.SANDBOX_METRICS_TOKEN;
@@ -62,7 +69,7 @@ after(async () => {
   if (workspaceRoot) await rm(workspaceRoot, { recursive: true, force: true });
 });
 
-test("lists project roots and their immediate work directories", async () => {
+test("lists only directories within two levels below the workspace root", async () => {
   const response = await fetch(`${baseUrl}/api/workspaces`);
   assert.equal(response.status, 200);
   const workspaces = (await response.json()).workspaces;
