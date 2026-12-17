@@ -1,6 +1,6 @@
 import http from "node:http";
 import path from "node:path";
-import { timingSafeEqual } from "node:crypto";
+import { createHash, timingSafeEqual } from "node:crypto";
 
 const sensitiveHeaders = new Set([
   "authorization",
@@ -9,11 +9,21 @@ const sensitiveHeaders = new Set([
   "set-cookie",
 ]);
 
+function fingerprintHeader(value) {
+  const fingerprint = createHash("sha256")
+    .update(Array.isArray(value) ? value.join(",") : String(value))
+    .digest("hex")
+    .slice(0, 12);
+  return `[REDACTED sha256:${fingerprint}]`;
+}
+
 function logHeaders(label, headers) {
   const safeHeaders = Object.fromEntries(
     Object.entries(headers).map(([name, value]) => [
       name,
-      sensitiveHeaders.has(name.toLowerCase()) ? "[REDACTED]" : value,
+      sensitiveHeaders.has(name.toLowerCase())
+        ? fingerprintHeader(value)
+        : value,
     ]),
   );
   console.log(`[mcp-gateway] ${label}:`);
