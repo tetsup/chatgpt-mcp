@@ -1,32 +1,16 @@
+import { RequestGroupStore, applyRequestGroupEvent } from "./request-groups.js";
+
 const mcp = document.querySelector("#mcp-log");
 const liveConsole = document.querySelector("#live-console");
 const workspaceList = document.querySelector("#workspace-list");
-const requestGroups = new Map();
+const requestGroups = new RequestGroupStore();
 const mcpEventRows = new Set();
-let ungroupedEventSequence = 0;
 const workspaceFilters = new Map();
 const workspaceLedTimers = new Map();
 const liveLines = [];
 const maxLiveLines = 8;
 let workspacesLoaded = false;
 let workspaceSignature = "";
-const severityOf = (event) => {
-  const value =
-    `${event.status || ""} ${event.stream || ""} ${event.message || ""}`.toLowerCase();
-  if (
-    event.status === "failed" ||
-    event.stream === "stderr" ||
-    /\b(error|fatal|critical|denied|unavailable)\b/.test(value)
-  )
-    return "critical";
-  if (
-    /\b(warn|warning|retry|reconnect|degraded|maintenance|throttl|timeout)\b/.test(
-      value,
-    )
-  )
-    return "warning";
-  return "normal";
-};
 const pad = (value) => String(value).padStart(2, "0");
 const timeOf = (value) => {
   const date = new Date(value);
@@ -242,81 +226,69 @@ const appendDetailEvent = (row, event) => {
   while (output.children.length > 100) output.firstElementChild.remove();
 };
 const updateGroupSummary = (group, event) => {
+  applyRequestGroupEvent(group, event);
   const { row, stamp, source, title, state } = group;
-  const eventTime = Date.parse(event.timestamp);
-  if (
-    Number.isFinite(eventTime) &&
-    Number.isFinite(group.latestTimestamp) &&
-    eventTime < group.latestTimestamp
-  )
-    return;
+  const latestEvent = group.latestEvent;
+  const statusEvent = group.statusEvent || latestEvent;
   row.classList.remove(
     "severity-normal",
     "severity-warning",
     "severity-critical",
   );
-  row.classList.add(`severity-${severityOf(event)}`);
-  row.dataset.workspace = event.workspace || row.dataset.workspace || "";
-  stamp.textContent = timeOf(event.timestamp);
-  source.textContent = event.source || "gateway";
-  title.textContent = event.tool || event.method || "MCP";
+  row.classList.add(`severity-${group.severity}`);
+  row.dataset.workspace = latestEvent.workspace || row.dataset.workspace || "";
+  stamp.textContent = timeOf(latestEvent.timestamp);
+  source.textContent = latestEvent.source || "gateway";
+  title.textContent = latestEvent.tool || latestEvent.method || "MCP";
   state.textContent = (
-    event.status ||
-    event.stream ||
+    statusEvent.status ||
+    statusEvent.stream ||
     "observed"
   ).toUpperCase();
-  if (Number.isFinite(event.durationMs))
-    state.textContent += ` · ${event.durationMs} ms`;
-  group.latestEvent = event;
-  group.latestTimestamp = Number.isFinite(eventTime) ? eventTime : null;
-  if (["completed", "failed"].includes(event.status)) group.terminal = true;
+  if (Number.isFinite(statusEvent.durationMs))
+    state.textContent += ` · ${statusEvent.durationMs} ms`;
   row.hidden = !isWorkspaceEnabled(row.dataset.workspace || null);
   mcp.prepend(row);
 };
 const getRequestGroup = (event) => {
-  const key =
-    event.requestId === null || event.requestId === undefined
-      ? `ungrouped:${++ungroupedEventSequence}`
-      : `request:${typeof event.requestId}:${String(event.requestId)}`;
-  let group = requestGroups.get(key);
-  if (group?.terminal && event.status === "started") {
-    requestGroups.delete(key);
-    group = null;
-  }
-  if (group) return group;
-
-  const row = document.createElement("article");
-  row.className = "event-row";
-  row.dataset.workspace = event.workspace || "";
-  const trigger = document.createElement("button");
-  trigger.type = "button";
-  trigger.className = "event";
-  trigger.setAttribute("aria-expanded", "false");
-  const meta = document.createElement("div");
-  meta.className = "meta";
-  const stamp = document.createElement("span");
-  stamp.className = "event-time";
-  const source = document.createElement("span");
-  source.className = "event-source";
-  meta.append(stamp, source);
-  const title = document.createElement("strong");
-  title.className = "event-title";
-  const state = document.createElement("span");
-  state.className = "event-state";
-  const output = document.createElement("div");
-  output.className = "event-output";
-  trigger.append(meta, title, state);
-  trigger.addEventListener("click", () => {
-    const expanded = row.classList.toggle("expanded");
-    trigger.setAttribute("aria-expanded", String(expanded));
+  const group = requestGroups.getOrCreate(event.requestId, () => {
+    const row = document.createElement("article");
+    row.className = "event-row";
+    row.dataset.workspace = event.workspace || "";
+    const trigger = document.createElement("button");
+    trigger.type = "button";
+    trigger.className = "event";
+    trigger.setAttribute("aria-expanded", "false");
+    const meta = document.createElement("div");
+    meta.className = "meta";
+    const stamp = document.createElement("span");
+    stamp.className = "event-time";
+    const source = document.createElement("span");
+    source.className = "event-source";
+    meta.append(stamp, source);
+    const title = document.createElement("strong");
+    title.className = "event-title";
+    const state = document.createElement("span");
+    state.className = "event-state";
+    const output = document.createElement("div");
+    output.className = "event-output";
+    trigger.append(meta, title, state);
+    trigger.addEventListener("click", () => {
+      const expanded = row.classList.toggle("expanded");
+      trigger.setAttribute("aria-expanded", String(expanded));
+    });
+    row.append(trigger, output);
+    const created = { row, trigger, stamp, source, title, state, output };
+    mcpEventRows.add(row);
+    mcp.querySelector(":scope > .muted")?.remove();
+    mcp.prepend(row);
+    return created;
   });
-  row.append(trigger, output);
-  group = { key, row, trigger, stamp, source, title, state, output };
-  requestGroups.set(key, group);
-  mcpEventRows.add(row);
-  mcp.querySelector(":scope > .muted")?.remove();
-  mcp.prepend(row);
-  updateGroupSummary(group, event);
+  if (!group.row.isConnected) {
+    mcpEventRows.add(group.row);
+    mcp.querySelector(":scope > .muted")?.remove();
+    mcp.prepend(group.row);
+  }
   return group;
 };
 const appendLiveConsole = (event) => {
@@ -357,10 +329,6 @@ const trimEventGroups = () => {
       .find((child) => child.classList.contains("event-row"));
     if (!oldest) break;
     mcpEventRows.delete(oldest);
-    const groupEntry = [...requestGroups].find(
-      ([, group]) => group.row === oldest,
-    );
-    if (groupEntry) requestGroups.delete(groupEntry[0]);
     oldest.remove();
   }
 };
