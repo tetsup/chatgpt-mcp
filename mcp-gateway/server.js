@@ -250,38 +250,14 @@ export function createGatewayServer({
         res.writeHead(proxyRes.statusCode || 502, responseHeaders);
 
         const responseChunks = [];
-        let responseSize = 0;
-        let responseInspectable = true;
         proxyRes.on("data", (chunk) => {
-          if (!responseInspectable) return;
-          responseSize += chunk.length;
-          if (responseSize > 1024 * 1024) {
-            responseInspectable = false;
-            responseChunks.length = 0;
-          } else {
-            responseChunks.push(chunk);
-          }
+          responseChunks.push(chunk);
         });
         proxyRes.pipe(res);
         proxyRes.on("end", () => {
-          if (!responseInspectable) {
-            const failed = (proxyRes.statusCode || 500) >= 400;
-            for (const [id, description] of pending) {
-              pending.delete(id);
-              emit({
-                callId: description.callId,
-                requestId: description.id ?? null,
-                workspacePath: description.workspacePath,
-                tool: description.tool || description.method,
-                method: description.method,
-                status: failed ? "failed" : "completed",
-                durationMs: Date.now() - description.startedAt,
-                message: `${description.method} ${failed ? "failed" : "completed"}`,
-              });
-            }
-            return;
-          }
           const body = Buffer.concat(responseChunks).toString("utf8");
+          console.log("[mcp-gateway] upstream response body (raw):");
+          console.log(body);
           const messages = responseMessages(
             body,
             proxyRes.headers["content-type"],
@@ -329,76 +305,37 @@ export function createGatewayServer({
       proxyReq.end();
     } else {
       const requestChunks = [];
-      let requestSize = 0;
-      let requestInspectable = true;
       req.on("data", (chunk) => {
         if (!proxyReq.write(chunk)) req.pause();
-        if (!requestInspectable) return;
-        requestSize += chunk.length;
-        if (requestSize > 1024 * 1024) {
-          requestInspectable = false;
-          requestChunks.length = 0;
-        } else {
-          requestChunks.push(chunk);
-        }
+        requestChunks.push(chunk);
       });
       proxyReq.on("drain", () => req.resume());
       req.on("end", () => {
-        if (requestInspectable) {
-          const messages = parseJsonMessages(
-            Buffer.concat(requestChunks).toString("utf8"),
-          );
-          for (const message of messages) {
+        const requestBody = Buffer.concat(requestChunks).toString("utf8");
+        console.log("[mcp-gateway] inbound request body (raw):");
+        console.log(requestBody);
+        const messages = parseJsonMessages(requestBody);
+        for (const message of messages) {
             const description = requestDescription(
               message,
               `call-${++callSequence}`,
             );
             if (!description) continue;
-            const requestLog = {
-              method: message.method,
-              jsonrpc: message.jsonrpc ?? null,
-              id: message.id ?? null,
-              hasId: message.id !== undefined && message.id !== null,
-              keys: Object.keys(message).sort(),
-              contentType: req.headers["content-type"] || null,
-              correlationHeaders: [
-                "request-id",
-                "x-request-id",
-                "x-correlation-id",
-                "traceparent",
-              ].filter((name) => req.headers[name] !== undefined),
-            };
-            // Log only the JSON-RPC envelope; never log tool arguments.
-            if (
-              (message.id === undefined || message.id === null) &&
-              !message.method.startsWith("notifications/")
-            ) {
-              console.warn(
-                "[mcp-gateway] inbound request missing JSON-RPC id:",
-                JSON.stringify(requestLog),
-              );
-            } else {
-              console.info(
-                "[mcp-gateway] inbound JSON-RPC message:",
-                JSON.stringify(requestLog),
-              );
-            }
             if (description.id !== undefined && description.id !== null) {
               pending.set(String(description.id), {
                 ...description,
                 startedAt: Date.now(),
               });
             }
-            emit({
-              callId: description.callId,
-              requestId: description.id ?? null,
-              workspacePath: description.workspacePath,
-              tool: description.tool || description.method,
-              method: description.method,
-              status: "started",
-              message: `${description.method} started`,
-            });
-          }
+          emit({
+            callId: description.callId,
+            requestId: description.id ?? null,
+            workspacePath: description.workspacePath,
+            tool: description.tool || description.method,
+            method: description.method,
+            status: "started",
+            message: `${description.method} started`,
+          });
         }
         proxyReq.end();
       });

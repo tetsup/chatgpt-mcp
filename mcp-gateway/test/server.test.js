@@ -241,11 +241,11 @@ test("forwards MCP requests and emits method lifecycle events without arguments"
   assert.equal(JSON.stringify(events).includes("/private/file"), false);
 });
 
-test("reports missing JSON-RPC IDs without logging request arguments", async () => {
+test("logs raw request and response bodies, including notification requests", async () => {
   events.length = 0;
-  const warnings = [];
-  const originalWarn = console.warn;
-  console.warn = (...values) => warnings.push(values.join(" "));
+  const logs = [];
+  const originalLog = console.log;
+  console.log = (...values) => logs.push(values.join(" "));
   try {
     const response = await fetch(`${baseUrl}/mcp`, {
       method: "POST",
@@ -263,11 +263,11 @@ test("reports missing JSON-RPC IDs without logging request arguments", async () 
     await response.json();
     await new Promise((resolve) => setImmediate(resolve));
     assert.equal(events[0].requestId, null);
-    assert.match(warnings[0], /tools\/call/);
-    assert.match(warnings[0], /"keys":\["jsonrpc","method","params"\]/);
-    assert.equal(warnings.join(" ").includes("do-not-log"), false);
+    assert.ok(logs.some((line) => line.includes('"method":"tools/call"')));
+    assert.ok(logs.some((line) => line.includes('"secret":"do-not-log"')));
+    assert.ok(logs.some((line) => line.includes('"result":{"tools":[]}')));
   } finally {
-    console.warn = originalWarn;
+    console.log = originalLog;
   }
 });
 
