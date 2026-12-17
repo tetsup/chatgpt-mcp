@@ -714,21 +714,23 @@ footer b {
   overflow-wrap: anywhere;
 }
 .event-status-line {
-  display: flex;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
   align-items: baseline;
-  justify-content: space-between;
-  gap: 10px;
+  column-gap: 10px;
   margin-top: 2px;
 }
 .event-row .event-state {
   display: block;
   min-width: 0;
+  overflow-wrap: anywhere;
   color: var(--muted);
   font-size: 9px;
 }
 .event-row .event-request-id {
-  flex: 0 1 auto;
+  display: block;
   min-width: 0;
+  max-width: 55%;
   overflow: hidden;
   color: var(--muted);
   font:
