@@ -29,11 +29,12 @@ export class RequestGroupStore {
     const key =
       requestId === null || requestId === undefined
         ? `ungrouped:${++this.#ungroupedSequence}`
-        : `request:${typeof requestId}:${String(requestId)}`;
+        : `request:${String(requestId)}`;
     let group = this.#groups.get(key);
     if (!group) {
       group = {
         key,
+        requestId: requestId ?? null,
         ...create(),
         latestEvent: null,
         statusEvent: null,

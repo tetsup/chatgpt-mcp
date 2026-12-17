@@ -227,7 +227,7 @@ const appendDetailEvent = (row, event) => {
 };
 const updateGroupSummary = (group, event) => {
   applyRequestGroupEvent(group, event);
-  const { row, stamp, source, title, state } = group;
+  const { row, stamp, source, title, state, requestIdLabel } = group;
   const latestEvent = group.latestEvent;
   const statusEvent = group.statusEvent || latestEvent;
   row.classList.remove(
@@ -247,6 +247,8 @@ const updateGroupSummary = (group, event) => {
   ).toUpperCase();
   if (Number.isFinite(statusEvent.durationMs))
     state.textContent += ` · ${statusEvent.durationMs} ms`;
+  requestIdLabel.textContent =
+    group.requestId === null ? "" : `requestId: ${String(group.requestId)}`;
   row.hidden = !isWorkspaceEnabled(row.dataset.workspace || null);
   mcp.prepend(row);
 };
@@ -268,17 +270,31 @@ const getRequestGroup = (event) => {
     meta.append(stamp, source);
     const title = document.createElement("strong");
     title.className = "event-title";
+    const statusLine = document.createElement("div");
+    statusLine.className = "event-status-line";
     const state = document.createElement("span");
     state.className = "event-state";
+    const requestIdLabel = document.createElement("span");
+    requestIdLabel.className = "event-request-id";
     const output = document.createElement("div");
     output.className = "event-output";
-    trigger.append(meta, title, state);
+    statusLine.append(state, requestIdLabel);
+    trigger.append(meta, title, statusLine);
     trigger.addEventListener("click", () => {
       const expanded = row.classList.toggle("expanded");
       trigger.setAttribute("aria-expanded", String(expanded));
     });
     row.append(trigger, output);
-    const created = { row, trigger, stamp, source, title, state, output };
+    const created = {
+      row,
+      trigger,
+      stamp,
+      source,
+      title,
+      state,
+      requestIdLabel,
+      output,
+    };
     mcpEventRows.add(row);
     mcp.querySelector(":scope > .muted")?.remove();
     mcp.prepend(row);

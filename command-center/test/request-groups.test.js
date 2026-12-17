@@ -27,13 +27,13 @@ test("all events with the same request ID reuse exactly one group", () => {
   assert.equal(created.length, 1);
 });
 
-test("request ID type is preserved and events without IDs stay separate", () => {
+test("numeric and string representations of the same request ID share a group", () => {
   const groups = new RequestGroupStore();
   const create = () => ({ row: {} });
-  assert.notEqual(
-    groups.getOrCreate(42, create),
-    groups.getOrCreate("42", create),
-  );
+  const numeric = groups.getOrCreate(42, create);
+  const string = groups.getOrCreate("42", create);
+  assert.equal(numeric, string);
+  assert.equal(numeric.requestId, 42);
   assert.notEqual(
     groups.getOrCreate(null, create),
     groups.getOrCreate(null, create),
