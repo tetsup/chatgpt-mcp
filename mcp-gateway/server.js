@@ -354,26 +354,33 @@ export function createGatewayServer({
               `call-${++callSequence}`,
             );
             if (!description) continue;
+            const requestLog = {
+              method: message.method,
+              jsonrpc: message.jsonrpc ?? null,
+              id: message.id ?? null,
+              hasId: message.id !== undefined && message.id !== null,
+              keys: Object.keys(message).sort(),
+              contentType: req.headers["content-type"] || null,
+              correlationHeaders: [
+                "request-id",
+                "x-request-id",
+                "x-correlation-id",
+                "traceparent",
+              ].filter((name) => req.headers[name] !== undefined),
+            };
+            // Log only the JSON-RPC envelope; never log tool arguments.
             if (
-              message.id === undefined &&
+              (message.id === undefined || message.id === null) &&
               !message.method.startsWith("notifications/")
             ) {
-              // A JSON-RPC request without an ID cannot be matched to its
-              // response. Log envelope metadata only; never log tool args.
               console.warn(
-                "MCP request is missing JSON-RPC id:",
-                JSON.stringify({
-                  method: message.method,
-                  jsonrpc: message.jsonrpc,
-                  keys: Object.keys(message).sort(),
-                  contentType: req.headers["content-type"] || null,
-                  correlationHeaders: [
-                    "request-id",
-                    "x-request-id",
-                    "x-correlation-id",
-                    "traceparent",
-                  ].filter((name) => req.headers[name] !== undefined),
-                }),
+                "[mcp-gateway] inbound request missing JSON-RPC id:",
+                JSON.stringify(requestLog),
+              );
+            } else {
+              console.info(
+                "[mcp-gateway] inbound JSON-RPC message:",
+                JSON.stringify(requestLog),
               );
             }
             if (description.id !== undefined && description.id !== null) {
