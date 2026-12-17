@@ -43,6 +43,7 @@ before(async () => {
       return;
     }
     const message = JSON.parse(body);
+    res.setHeader("mcp-session-id", "upstream-session-123");
     if (message.params?.name === "fail_tool") {
       res.writeHead(200, { "content-type": "application/json" });
       res.end(
@@ -252,6 +253,7 @@ test("logs raw request and response bodies, including notification requests", as
       headers: {
         authorization: "Bearer test-secret",
         "content-type": "application/json",
+        "mcp-session-id": "client-session-456",
       },
       body: JSON.stringify({
         jsonrpc: "2.0",
@@ -266,6 +268,14 @@ test("logs raw request and response bodies, including notification requests", as
     assert.ok(logs.some((line) => line.includes('"method":"tools/call"')));
     assert.ok(logs.some((line) => line.includes('"secret":"do-not-log"')));
     assert.ok(logs.some((line) => line.includes('"result":{"tools":[]}')));
+    assert.ok(logs.some((line) => line.includes("inbound request headers:")));
+    assert.ok(logs.some((line) => line.includes('"mcp-session-id":"client-session-456"')));
+    assert.ok(logs.some((line) => line.includes("upstream request headers:")));
+    assert.ok(logs.some((line) => line.includes("upstream response headers:")));
+    assert.ok(logs.some((line) => line.includes('"mcp-session-id":"upstream-session-123"')));
+    assert.ok(logs.some((line) => line.includes("outbound response headers:")));
+    assert.ok(logs.some((line) => line.includes('"authorization":"[REDACTED]"')));
+    assert.equal(logs.some((line) => line.includes("test-secret")), false);
   } finally {
     console.log = originalLog;
   }

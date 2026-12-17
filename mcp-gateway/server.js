@@ -2,6 +2,24 @@ import http from "node:http";
 import path from "node:path";
 import { timingSafeEqual } from "node:crypto";
 
+const sensitiveHeaders = new Set([
+  "authorization",
+  "proxy-authorization",
+  "cookie",
+  "set-cookie",
+]);
+
+function logHeaders(label, headers) {
+  const safeHeaders = Object.fromEntries(
+    Object.entries(headers).map(([name, value]) => [
+      name,
+      sensitiveHeaders.has(name.toLowerCase()) ? "[REDACTED]" : value,
+    ]),
+  );
+  console.log(`[mcp-gateway] ${label}:`);
+  console.log(JSON.stringify(safeHeaders));
+}
+
 const hopByHopHeaders = new Set([
   "connection",
   "keep-alive",
@@ -224,6 +242,8 @@ export function createGatewayServer({
       return;
     }
 
+    logHeaders("inbound request headers", req.headers);
+
     // The upstream endpoint is fixed; never propagate the incoming request target.
     const target = new URL("/mcp", upstream);
     const headers = {};
@@ -237,6 +257,8 @@ export function createGatewayServer({
       }
     }
 
+    logHeaders("upstream request headers", headers);
+
     const proxyReq = http.request(
       target,
       { method: req.method, headers },
@@ -247,6 +269,8 @@ export function createGatewayServer({
             responseHeaders[name] = value;
           }
         }
+        logHeaders("upstream response headers", proxyRes.headers);
+        logHeaders("outbound response headers", responseHeaders);
         res.writeHead(proxyRes.statusCode || 502, responseHeaders);
 
         const responseChunks = [];
