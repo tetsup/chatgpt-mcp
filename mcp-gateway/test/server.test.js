@@ -230,6 +230,7 @@ test("forwards MCP requests and emits method lifecycle events without arguments"
     events.map(({ requestId }) => requestId),
     [42, 42],
   );
+  assert.ok(events.every(({ callId }) => /^call-\d+$/.test(callId)));
   assert.deepEqual(
     events.map(({ tool, status }) => ({ tool, status })),
     [
@@ -238,6 +239,36 @@ test("forwards MCP requests and emits method lifecycle events without arguments"
     ],
   );
   assert.equal(JSON.stringify(events).includes("/private/file"), false);
+});
+
+test("reports missing JSON-RPC IDs without logging request arguments", async () => {
+  events.length = 0;
+  const warnings = [];
+  const originalWarn = console.warn;
+  console.warn = (...values) => warnings.push(values.join(" "));
+  try {
+    const response = await fetch(`${baseUrl}/mcp`, {
+      method: "POST",
+      headers: {
+        authorization: "Bearer test-secret",
+        "content-type": "application/json",
+      },
+      body: JSON.stringify({
+        jsonrpc: "2.0",
+        method: "tools/call",
+        params: { name: "private_tool", arguments: { secret: "do-not-log" } },
+      }),
+    });
+    assert.equal(response.status, 200);
+    await response.json();
+    await new Promise((resolve) => setImmediate(resolve));
+    assert.equal(events[0].requestId, null);
+    assert.match(warnings[0], /tools\/call/);
+    assert.match(warnings[0], /"keys":\["jsonrpc","method","params"\]/);
+    assert.equal(warnings.join(" ").includes("do-not-log"), false);
+  } finally {
+    console.warn = originalWarn;
+  }
 });
 
 test("publishes real Desktop Commander output with the executed command", async () => {

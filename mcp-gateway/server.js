@@ -354,6 +354,28 @@ export function createGatewayServer({
               `call-${++callSequence}`,
             );
             if (!description) continue;
+            if (
+              message.id === undefined &&
+              !message.method.startsWith("notifications/")
+            ) {
+              // A JSON-RPC request without an ID cannot be matched to its
+              // response. Log envelope metadata only; never log tool args.
+              console.warn(
+                "MCP request is missing JSON-RPC id:",
+                JSON.stringify({
+                  method: message.method,
+                  jsonrpc: message.jsonrpc,
+                  keys: Object.keys(message).sort(),
+                  contentType: req.headers["content-type"] || null,
+                  correlationHeaders: [
+                    "request-id",
+                    "x-request-id",
+                    "x-correlation-id",
+                    "traceparent",
+                  ].filter((name) => req.headers[name] !== undefined),
+                }),
+              );
+            }
             if (description.id !== undefined && description.id !== null) {
               pending.set(String(description.id), {
                 ...description,

@@ -306,14 +306,12 @@ const server = http.createServer(async (req, res) => {
           typeof event.message === "string"
             ? event.message.slice(0, 16000)
             : "",
-        // Every MCP activity row needs an identity. Older or synthetic
-        // producers may omit callId; keep those events visible but unpaired.
+        // Preserve the producer's call identity; never substitute the
+        // Command Center event sequence for a request-level identifier.
         callId:
           typeof event.callId === "string" && event.callId.length
             ? event.callId.slice(0, 120)
-            : event.type === "mcp"
-              ? `event-${sequence + 1}`
-              : undefined,
+            : undefined,
         requestId:
           typeof event.requestId === "string" ||
           Number.isFinite(event.requestId)

@@ -165,7 +165,7 @@ test("keeps MCP activity visible when the producer omits callId", async () => {
   assert.equal(response.status, 202);
   const frame = await reader.read();
   const text = new TextDecoder().decode(frame.value);
-  assert.match(text, /"callId":"event-/);
+  assert.doesNotMatch(text, /"callId":"event-/);
   assert.match(text, /"requestId":123/);
   assert.match(text, /"tool":"read_file"/);
   controller.abort();
