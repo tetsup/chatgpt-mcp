@@ -854,3 +854,27 @@ footer b {
     transition: none;
   }
 }
+
+.event-detail-entry {
+  padding: 4px 0 7px;
+  border-bottom: 1px solid #172b38;
+}
+.event-detail-entry:last-child {
+  border-bottom: 0;
+}
+.event-detail-meta {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 3px 10px;
+  margin-bottom: 3px;
+  color: var(--muted);
+  font-size: 9px;
+}
+.event-detail-meta time {
+  color: var(--cyan);
+  font-size: 9px;
+}
+.event-detail-entry .stdout-block {
+  margin-bottom: 2px;
+}
