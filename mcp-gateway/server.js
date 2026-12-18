@@ -26,9 +26,7 @@ function logHeaders(label, headers) {
     : Object.entries(headers);
   const loggedHeaders = entries.map(([name, value]) => [
     name,
-    sensitiveHeaders.has(name.toLowerCase())
-      ? fingerprintHeader(value)
-      : value,
+    sensitiveHeaders.has(name.toLowerCase()) ? fingerprintHeader(value) : value,
   ]);
   console.log(`[mcp-gateway] ${label}:`);
   console.log(JSON.stringify(loggedHeaders));
@@ -50,6 +48,24 @@ function isAuthorized(header, expectedToken) {
   const actual = Buffer.from(header.slice(7));
   const expected = Buffer.from(expectedToken);
   return actual.length === expected.length && timingSafeEqual(actual, expected);
+}
+
+function correlationHeaders(headers) {
+  const traceparent = headers.traceparent;
+  const match =
+    typeof traceparent === "string"
+      ? traceparent.match(
+          /^[\da-f]{2}-([\da-f]{32})-([\da-f]{16})-[\da-f]{2}$/i,
+        )
+      : null;
+  return {
+    sessionId:
+      typeof headers["x-openai-session"] === "string"
+        ? headers["x-openai-session"]
+        : undefined,
+    traceId: match?.[1]?.toLowerCase(),
+    spanId: match?.[2]?.toLowerCase(),
+  };
 }
 
 function parseJsonMessages(body) {
@@ -175,10 +191,10 @@ function emitProcessOutput(emit, description, message, processCommands) {
     type: "shell",
     source: "desktop-commander",
     tool: description.tool,
-    command:
-      description.command || processCommands.get(description.pid)?.command,
+    command: description.command,
     callId: description.callId,
     requestId: description.id ?? null,
+    ...description.correlation,
     workspacePath:
       description.workspacePath ||
       processCommands.get(description.pid)?.workspacePath,
@@ -257,6 +273,7 @@ export function createGatewayServer({
     }
 
     logHeaders("inbound request headers", req.rawHeaders);
+    const correlation = correlationHeaders(req.headers);
 
     // The upstream endpoint is fixed; never propagate the incoming request target.
     const target = new URL("/mcp", upstream);
@@ -310,6 +327,7 @@ export function createGatewayServer({
             emit({
               callId: description.callId,
               requestId: description.id ?? null,
+              ...correlation,
               workspacePath: description.workspacePath,
               tool: description.tool || description.method,
               method: description.method,
@@ -324,6 +342,7 @@ export function createGatewayServer({
               emit({
                 callId: description.callId,
                 requestId: description.id ?? null,
+                ...description.correlation,
                 workspacePath: description.workspacePath,
                 tool: description.tool || description.method,
                 method: description.method,
@@ -354,20 +373,22 @@ export function createGatewayServer({
         console.log(requestBody);
         const messages = parseJsonMessages(requestBody);
         for (const message of messages) {
-            const description = requestDescription(
-              message,
-              `call-${++callSequence}`,
-            );
-            if (!description) continue;
-            if (description.id !== undefined && description.id !== null) {
-              pending.set(String(description.id), {
-                ...description,
-                startedAt: Date.now(),
-              });
-            }
+          const description = requestDescription(
+            message,
+            `call-${++callSequence}`,
+          );
+          if (!description) continue;
+          if (description.id !== undefined && description.id !== null) {
+            pending.set(String(description.id), {
+              ...description,
+              correlation,
+              startedAt: Date.now(),
+            });
+          }
           emit({
             callId: description.callId,
             requestId: description.id ?? null,
+            ...correlation,
             workspacePath: description.workspacePath,
             tool: description.tool || description.method,
             method: description.method,

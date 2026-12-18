@@ -5,36 +5,34 @@ const eventTime = (event) => {
   const value = Date.parse(event.timestamp);
   return Number.isFinite(value) ? value : Number.NEGATIVE_INFINITY;
 };
-
-const statusPriority = (event) => {
-  if (event.status === "failed") return 3;
-  if (event.status === "completed") return 2;
-  if (event.status === "started") return 1;
-  return 0;
-};
-
+const statusPriority = (event) =>
+  event.status === "failed"
+    ? 3
+    : event.status === "completed"
+      ? 2
+      : event.status === "started"
+        ? 1
+        : 0;
 const isLaterEvent = (candidate, current) => {
   if (!current) return true;
   const candidateTime = eventTime(candidate);
   const currentTime = eventTime(current);
-  if (candidateTime !== currentTime) return candidateTime > currentTime;
-  return statusPriority(candidate) > statusPriority(current);
+  return candidateTime === currentTime
+    ? statusPriority(candidate) > statusPriority(current)
+    : candidateTime > currentTime;
 };
 
-export class RequestGroupStore {
+export class TraceGroupStore {
   #groups = new Map();
-  #ungroupedSequence = 0;
-
-  getOrCreate(requestId, create) {
-    const key =
-      requestId === null || requestId === undefined
-        ? `ungrouped:${++this.#ungroupedSequence}`
-        : `request:${String(requestId)}`;
+  getOrCreate(traceId, create) {
+    if (typeof traceId !== "string" || !/^[\da-f]{32}$/i.test(traceId))
+      return null;
+    const key = traceId.toLowerCase();
     let group = this.#groups.get(key);
     if (!group) {
       group = {
         key,
-        requestId: requestId ?? null,
+        traceId: key,
         ...create(),
         latestEvent: null,
         statusEvent: null,
@@ -46,39 +44,31 @@ export class RequestGroupStore {
   }
 }
 
-export function applyRequestGroupEvent(group, event) {
+export function applyTraceGroupEvent(group, event) {
   if (isLaterEvent(event, group.latestEvent)) group.latestEvent = event;
-
   if (event.status) {
-    const currentIsTerminal = terminalStatuses.has(group.statusEvent?.status);
-    const candidateIsTerminal = terminalStatuses.has(event.status);
+    const currentTerminal = terminalStatuses.has(group.statusEvent?.status);
+    const candidateTerminal = terminalStatuses.has(event.status);
     if (
       !group.statusEvent ||
-      (candidateIsTerminal && !currentIsTerminal) ||
-      (candidateIsTerminal === currentIsTerminal &&
+      (candidateTerminal && !currentTerminal) ||
+      (candidateTerminal === currentTerminal &&
         isLaterEvent(event, group.statusEvent))
-    ) {
+    )
       group.statusEvent = event;
-    }
   }
-
   const value =
     `${event.status || ""} ${event.stream || ""} ${event.message || ""}`.toLowerCase();
   const severity =
-    severityRank[
-      event.status === "failed" ||
-      event.stream === "stderr" ||
-      /\b(error|fatal|critical|denied|unavailable)\b/.test(value)
-        ? "critical"
-        : /\b(warn|warning|retry|reconnect|degraded|maintenance|throttl|timeout)\b/.test(
-              value,
-            )
-          ? "warning"
-          : "normal"
-    ];
-  if (severity > severityRank[group.severity]) {
-    group.severity = Object.keys(severityRank).find(
-      (key) => severityRank[key] === severity,
-    );
-  }
+    event.status === "failed" ||
+    event.stream === "stderr" ||
+    /\b(error|fatal|critical|denied|unavailable)\b/.test(value)
+      ? "critical"
+      : /\b(warn|warning|retry|reconnect|degraded|maintenance|throttl|timeout)\b/.test(
+            value,
+          )
+        ? "warning"
+        : "normal";
+  if (severityRank[severity] > severityRank[group.severity])
+    group.severity = severity;
 }

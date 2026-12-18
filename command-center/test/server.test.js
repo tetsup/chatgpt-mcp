@@ -171,6 +171,35 @@ test("keeps MCP activity visible when the producer omits callId", async () => {
   controller.abort();
 });
 
+test("preserves validated session, trace, and span correlation metadata", async () => {
+  const before = await (await fetch(`${baseUrl}/api/status`)).json();
+  const controller = new AbortController();
+  const stream = await fetch(`${baseUrl}/api/events`, {
+    headers: { "last-event-id": String(before.eventsReceived) },
+    signal: controller.signal,
+  });
+  const reader = stream.body.getReader();
+  await reader.read();
+  const response = await fetch(`${baseUrl}/api/events`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({
+      type: "mcp",
+      source: "gateway",
+      sessionId: "chat-session-1",
+      traceId: "6b249a5600000000e6fc96e70b0c3a80",
+      spanId: "51f7d232bd895018",
+      requestId: 1,
+    }),
+  });
+  assert.equal(response.status, 202);
+  const frame = new TextDecoder().decode((await reader.read()).value);
+  assert.match(frame, /"sessionId":"chat-session-1"/);
+  assert.match(frame, /"traceId":"6b249a5600000000e6fc96e70b0c3a80"/);
+  assert.match(frame, /"spanId":"51f7d232bd895018"/);
+  controller.abort();
+});
+
 test("rejects unsupported event types", async () => {
   const response = await fetch(`${baseUrl}/api/events`, {
     method: "POST",

@@ -1,9 +1,16 @@
-import { RequestGroupStore, applyRequestGroupEvent } from "./request-groups.js";
+import { TraceGroupStore, applyTraceGroupEvent } from "./request-groups.js";
 
 const mcp = document.querySelector("#mcp-log");
 const liveConsole = document.querySelector("#live-console");
 const workspaceList = document.querySelector("#workspace-list");
-const requestGroups = new RequestGroupStore();
+const traceGroups = new TraceGroupStore();
+const sessionFilter = document.querySelector("#session-filter");
+const sessionIds = new Set();
+let selectedSession = "";
+let traceSequence = 0;
+const traceNumbers = new Map();
+const consoleQueue = [];
+let consoleDraining = false;
 const mcpEventRows = new Set();
 const workspaceFilters = new Map();
 const workspaceLedTimers = new Map();
@@ -89,8 +96,10 @@ const flashWorkspace = (workspace) => {
 };
 const renderLiveConsole = () => {
   liveConsole.replaceChildren();
-  const visibleLines = liveLines.filter((line) =>
-    isWorkspaceEnabled(line.workspace),
+  const visibleLines = liveLines.filter(
+    (line) =>
+      isWorkspaceEnabled(line.workspace) &&
+      (!selectedSession || line.sessionId === selectedSession),
   );
   if (!visibleLines.length) {
     const empty = document.createElement("p");
@@ -108,7 +117,9 @@ const renderLiveConsole = () => {
 };
 const refreshVisibleEvents = () => {
   for (const row of mcpEventRows) {
-    row.hidden = !isWorkspaceEnabled(row.dataset.workspace || null);
+    row.hidden =
+      !isWorkspaceEnabled(row.dataset.workspace || null) ||
+      (selectedSession && row.dataset.sessionId !== selectedSession);
   }
   renderLiveConsole();
   if (![...mcpEventRows].some((row) => !row.hidden)) {
@@ -226,8 +237,8 @@ const appendDetailEvent = (row, event) => {
   while (output.children.length > 100) output.firstElementChild.remove();
 };
 const updateGroupSummary = (group, event) => {
-  applyRequestGroupEvent(group, event);
-  const { row, stamp, source, title, state, requestIdLabel } = group;
+  applyTraceGroupEvent(group, event);
+  const { row, stamp, source, title, state, traceIdLabel } = group;
   const latestEvent = group.latestEvent;
   const statusEvent = group.statusEvent || latestEvent;
   row.classList.remove(
@@ -237,9 +248,10 @@ const updateGroupSummary = (group, event) => {
   );
   row.classList.add(`severity-${group.severity}`);
   row.dataset.workspace = latestEvent.workspace || row.dataset.workspace || "";
+  row.dataset.sessionId = latestEvent.sessionId || row.dataset.sessionId || "";
   stamp.textContent = timeOf(latestEvent.timestamp);
   source.textContent = latestEvent.source || "gateway";
-  title.textContent = latestEvent.tool || latestEvent.method || "MCP";
+  title.textContent = `id:${traceNumbers.get(group.traceId)}`;
   state.textContent = (
     statusEvent.status ||
     statusEvent.stream ||
@@ -247,13 +259,14 @@ const updateGroupSummary = (group, event) => {
   ).toUpperCase();
   if (Number.isFinite(statusEvent.durationMs))
     state.textContent += ` · ${statusEvent.durationMs} ms`;
-  requestIdLabel.textContent =
-    group.requestId === null ? "" : `requestId: ${String(group.requestId)}`;
-  row.hidden = !isWorkspaceEnabled(row.dataset.workspace || null);
+  traceIdLabel.textContent = "";
+  row.hidden =
+    !isWorkspaceEnabled(row.dataset.workspace || null) ||
+    (selectedSession && row.dataset.sessionId !== selectedSession);
   mcp.prepend(row);
 };
-const getRequestGroup = (event) => {
-  const group = requestGroups.getOrCreate(event.requestId, () => {
+const getTraceGroup = (event) => {
+  const group = traceGroups.getOrCreate(event.traceId, () => {
     const row = document.createElement("article");
     row.className = "event-row";
     row.dataset.workspace = event.workspace || "";
@@ -274,11 +287,11 @@ const getRequestGroup = (event) => {
     statusLine.className = "event-status-line";
     const state = document.createElement("span");
     state.className = "event-state";
-    const requestIdLabel = document.createElement("span");
-    requestIdLabel.className = "event-request-id";
+    const traceIdLabel = document.createElement("span");
+    traceIdLabel.className = "event-trace-id";
     const output = document.createElement("div");
     output.className = "event-output";
-    statusLine.append(state, requestIdLabel);
+    statusLine.append(state, traceIdLabel);
     trigger.append(meta, title, statusLine);
     trigger.addEventListener("click", () => {
       const expanded = row.classList.toggle("expanded");
@@ -292,10 +305,11 @@ const getRequestGroup = (event) => {
       source,
       title,
       state,
-      requestIdLabel,
+      traceIdLabel,
       output,
     };
     mcpEventRows.add(row);
+    row.dataset.sessionId = event.sessionId || "";
     mcp.querySelector(":scope > .muted")?.remove();
     mcp.prepend(row);
     return created;
@@ -307,37 +321,74 @@ const getRequestGroup = (event) => {
   }
   return group;
 };
+const drainConsoleQueue = async () => {
+  if (consoleDraining) return;
+  consoleDraining = true;
+  while (consoleQueue.length) {
+    const line = consoleQueue.shift();
+    liveLines.push(line);
+    if (liveLines.length > maxLiveLines)
+      liveLines.splice(0, liveLines.length - maxLiveLines);
+    renderLiveConsole();
+    liveConsole.scrollTop = liveConsole.scrollHeight;
+    if (consoleQueue.length)
+      await new Promise((resolve) => setTimeout(resolve, 100));
+  }
+  consoleDraining = false;
+};
 const appendLiveConsole = (event) => {
-  const workspace = event.workspace || null;
-  if (event.command)
-    liveLines.push({ kind: "command", text: `$ ${event.command}`, workspace });
-  for (const line of String(event.message || "").split(/\r?\n/)) {
-    if (line.length || event.message) {
-      liveLines.push({
+  if (!event.traceId || !event.spanId || !event.command) return;
+  const common = {
+    workspace: event.workspace || null,
+    sessionId: event.sessionId || "",
+  };
+  consoleQueue.push({ ...common, kind: "command", text: `$ ${event.command}` });
+  const lines = String(event.message || "")
+    .replace(/\r/g, "")
+    .split("\n");
+  for (const line of lines) {
+    if (line.length || event.message)
+      consoleQueue.push({
+        ...common,
         kind: event.stream === "stderr" ? "stderr" : "response",
         text: line,
-        workspace,
       });
-    }
   }
-  if (liveLines.length > maxLiveLines)
-    liveLines.splice(0, liveLines.length - maxLiveLines);
-  renderLiveConsole();
+  void drainConsoleQueue();
 };
-const appendShell = (event) => {
-  const group = getRequestGroup(event);
-  appendDetailEvent(group.row, event);
-  updateGroupSummary(group, event);
-  appendLiveConsole(event);
-  trimEventGroups();
-};
-const appendMcp = (event) => {
-  const group = getRequestGroup(event);
+const appendTraceEvent = (event) => {
+  if (!event.traceId) return;
+  let number = traceNumbers.get(event.traceId);
+  if (!number) {
+    number = ++traceSequence;
+    traceNumbers.set(event.traceId, number);
+  }
+  const group = getTraceGroup(event);
+  if (!group) return;
   appendDetailEvent(group.row, event);
   updateGroupSummary(group, event);
   trimEventGroups();
   if (!group.row.hidden) mcp.querySelector(".empty-events")?.remove();
 };
+const appendShell = (event) => {
+  if (event.traceId && event.spanId && event.command) appendLiveConsole(event);
+  appendTraceEvent(event);
+};
+const appendMcp = (event) => appendTraceEvent(event);
+const updateSessionFilter = (sessionId) => {
+  if (!sessionId || sessionIds.has(sessionId)) return;
+  sessionIds.add(sessionId);
+  const option = document.createElement("option");
+  option.value = sessionId;
+  option.textContent =
+    sessionId.length > 24 ? `${sessionId.slice(0, 24)}…` : sessionId;
+  option.title = sessionId;
+  sessionFilter.append(option);
+};
+sessionFilter.addEventListener("change", () => {
+  selectedSession = sessionFilter.value;
+  refreshVisibleEvents();
+});
 const trimEventGroups = () => {
   while (mcpEventRows.size > 100) {
     const oldest = [...mcp.children]
@@ -349,6 +400,7 @@ const trimEventGroups = () => {
   }
 };
 const receive = (event) => {
+  updateSessionFilter(event.sessionId);
   if (event.type === "mcp") {
     flashWorkspace(event.workspace);
     appendMcp(event);

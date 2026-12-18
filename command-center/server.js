@@ -317,6 +317,20 @@ const server = http.createServer(async (req, res) => {
           Number.isFinite(event.requestId)
             ? event.requestId
             : null,
+        sessionId:
+          typeof event.sessionId === "string"
+            ? event.sessionId.slice(0, 512)
+            : undefined,
+        traceId:
+          typeof event.traceId === "string" &&
+          /^[\da-f]{32}$/i.test(event.traceId)
+            ? event.traceId.toLowerCase()
+            : undefined,
+        spanId:
+          typeof event.spanId === "string" &&
+          /^[\da-f]{16}$/i.test(event.spanId)
+            ? event.spanId.toLowerCase()
+            : undefined,
         workspace: workspaceForPath(event.workspacePath, await getWorkspaces()),
       };
       publish(normalized);
