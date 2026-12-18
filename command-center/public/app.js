@@ -252,7 +252,9 @@ const getSpanGroup = (trace, event) => {
   const heading = document.createElement("div");
   heading.className = "span-heading";
   const id = document.createElement("strong");
-  id.textContent = event.spanId.toLowerCase();
+  id.className = "span-command";
+  id.textContent = event.command || event.tool || event.method || "MCP request";
+  id.title = event.command || event.tool || event.method || event.spanId;
   const state = document.createElement("span");
   state.className = "span-state";
   heading.append(id, state);
@@ -271,11 +273,17 @@ const getSpanGroup = (trace, event) => {
     trigger,
     state,
     meta,
+    command: event.command || "",
   }));
 };
 const updateSpanSummary = (span, event) => {
   applySpanEvent(span, event);
   const latestEvent = span.latestEvent;
+  if (typeof event.command === "string" && event.command.trim()) {
+    span.command = event.command.trim();
+  }
+  const command =
+    span.command || latestEvent.tool || latestEvent.method || span.spanId;
   const statusEvent = span.statusEvent || latestEvent;
   span.row.classList.remove(
     "severity-normal",
@@ -290,7 +298,14 @@ const updateSpanSummary = (span, event) => {
   ).toUpperCase();
   if (Number.isFinite(statusEvent.durationMs))
     span.state.textContent += ` · ${statusEvent.durationMs} ms`;
-  span.meta.textContent = `${timeOf(latestEvent.timestamp)} · ${latestEvent.command || latestEvent.source || "MCP request"}`;
+  const commandLabel = span.row.querySelector(".span-command");
+  commandLabel.textContent = command;
+  commandLabel.title = command;
+  span.trigger.setAttribute(
+    "aria-label",
+    `${command}: ${span.state.textContent}`,
+  );
+  span.meta.textContent = `${timeOf(latestEvent.timestamp)} · ${span.spanId}`;
 };
 const drainConsoleQueue = async () => {
   if (consoleDraining) return;

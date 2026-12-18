@@ -1055,3 +1055,64 @@ footer b {
     grid-row: 2;
   }
 }
+
+/* Trace and Span lists share the upper row instead of stacking vertically. */
+.panels {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-rows: minmax(0, 1fr) minmax(150px, 0.55fr);
+}
+.activity-panel {
+  grid-column: 1;
+  grid-row: 1;
+}
+.span-panel {
+  grid-column: 2;
+  grid-row: 1;
+}
+.console-panel {
+  grid-column: 1;
+  grid-row: 2;
+}
+.system-panel {
+  grid-column: 2;
+  grid-row: 2;
+}
+.span-heading strong {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.span-state {
+  max-width: 45%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+@media (max-width: 650px) {
+  .panels {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows:
+      minmax(100px, 1fr)
+      minmax(100px, 1fr)
+      minmax(120px, 0.8fr)
+      minmax(180px, 1fr);
+  }
+  .activity-panel {
+    grid-column: 1;
+    grid-row: 1;
+  }
+  .span-panel {
+    grid-column: 1;
+    grid-row: 2;
+  }
+  .console-panel {
+    grid-column: 1;
+    grid-row: 3;
+  }
+  .system-panel {
+    grid-column: 1;
+    grid-row: 4;
+  }
+}
