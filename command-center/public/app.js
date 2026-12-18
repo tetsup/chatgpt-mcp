@@ -7,9 +7,9 @@ import {
 const mcp = document.querySelector("#mcp-log");
 const liveConsole = document.querySelector("#live-console");
 const spanList = document.querySelector("#span-list");
-const workspaceList = document.querySelector("#workspace-list");
+const sessionList = document.querySelector("#session-list");
 const traceGroups = new TraceGroupStore();
-const sessionFilter = document.querySelector("#session-filter");
+
 const sessionIds = new Set();
 let selectedSession = "";
 let traceSequence = 0;
@@ -18,12 +18,11 @@ const traceNumbers = new Map();
 const consoleQueue = [];
 let consoleDraining = false;
 const mcpEventRows = new Set();
-const workspaceFilters = new Map();
-const workspaceLedTimers = new Map();
+const sessionLedTimers = new Map();
+const sessionNumbers = new Map();
 const liveLines = [];
 const maxLiveLines = 8;
-let workspacesLoaded = false;
-let workspaceSignature = "";
+
 const pad = (value) => String(value).padStart(2, "0");
 const timeOf = (value) => {
   const date = new Date(value);
@@ -59,53 +58,32 @@ const formatUptime = (seconds) => {
   const minutes = Math.floor((seconds % 3600) / 60);
   return days ? `${days}d ${hours}h` : `${hours}h ${minutes}m`;
 };
-const workspaceAncestors = (workspace) => {
-  if (!workspace) return [];
-  const parts = workspace.split("/");
-  return parts.map((_, index) => parts.slice(0, index + 1).join("/"));
-};
-const isWorkspaceEnabled = (workspace) =>
-  !workspacesLoaded ||
-  (workspace
-    ? workspaceAncestors(workspace).every(
-        (id) => workspaceFilters.get(id) !== false,
-      )
-    : workspaceFilters.get("__unscoped__") !== false);
-const syncWorkspaceButtons = () => {
-  for (const button of workspaceList.querySelectorAll(
-    ".workspace-chip[data-workspace]",
-  )) {
-    const id = button.dataset.workspace;
-    const enabled =
-      id === "__unscoped__"
-        ? workspaceFilters.get(id) !== false
-        : isWorkspaceEnabled(id);
-    button.setAttribute("aria-pressed", String(enabled));
-    button.classList.toggle("off", !enabled);
+const syncSessionButtons = () => {
+  for (const button of sessionList.querySelectorAll(".session-chip")) {
+    const selected = button.dataset.session === selectedSession;
+    button.classList.toggle("selected", selected);
+    button.setAttribute("aria-pressed", String(selected));
   }
 };
-const flashWorkspace = (workspace) => {
-  for (const id of workspaceAncestors(workspace)) {
-    const led = workspaceList.querySelector(
-      `[data-workspace="${CSS.escape(id)}"] .workspace-led`,
-    );
-    if (!led) continue;
-    led.classList.remove("lit");
-    void led.offsetWidth;
-    led.classList.add("lit");
-    clearTimeout(workspaceLedTimers.get(id));
-    workspaceLedTimers.set(
-      id,
-      setTimeout(() => led.classList.remove("lit"), 750),
-    );
-  }
+const flashSession = (sessionId) => {
+  if (!sessionId) return;
+  const led = sessionList.querySelector(
+    `[data-session="${CSS.escape(sessionId)}"] .session-led`,
+  );
+  if (!led) return;
+  led.classList.remove("lit");
+  void led.offsetWidth;
+  led.classList.add("lit");
+  clearTimeout(sessionLedTimers.get(sessionId));
+  sessionLedTimers.set(
+    sessionId,
+    setTimeout(() => led.classList.remove("lit"), 750),
+  );
 };
 const renderLiveConsole = () => {
   liveConsole.replaceChildren();
   const visibleLines = liveLines.filter(
-    (line) =>
-      isWorkspaceEnabled(line.workspace) &&
-      (!selectedSession || line.sessionId === selectedSession),
+    (line) => !selectedSession || line.sessionId === selectedSession,
   );
   if (!visibleLines.length) {
     const empty = document.createElement("p");
@@ -123,9 +101,7 @@ const renderLiveConsole = () => {
 };
 const refreshVisibleEvents = () => {
   for (const row of mcpEventRows) {
-    row.hidden =
-      !isWorkspaceEnabled(row.dataset.workspace || null) ||
-      (selectedSession && row.dataset.sessionId !== selectedSession);
+    row.hidden = selectedSession && row.dataset.sessionId !== selectedSession;
   }
   renderLiveConsole();
   renderSpanList();
@@ -138,80 +114,6 @@ const refreshVisibleEvents = () => {
     }
   } else {
     mcp.querySelector(".empty-events")?.remove();
-  }
-};
-const renderWorkspaces = (workspaces) => {
-  const signature = JSON.stringify(
-    workspaces.map(({ id, label, kind }) => ({ id, label, kind })),
-  );
-  if (signature === workspaceSignature) return;
-  workspaceSignature = signature;
-  workspaceList.replaceChildren();
-  for (const workspace of workspaces) {
-    workspaceFilters.set(
-      workspace.id,
-      workspaceFilters.get(workspace.id) ?? true,
-    );
-    const button = document.createElement("button");
-    button.type = "button";
-    button.className = `workspace-chip${workspace.kind === "project" ? " project-chip" : ""}`;
-    button.dataset.workspace = workspace.id;
-    button.title =
-      workspace.kind === "workspace"
-        ? `${workspace.project} / ${workspace.label}`
-        : workspace.label;
-    const led = document.createElement("i");
-    led.className = "workspace-led";
-    led.setAttribute("aria-hidden", "true");
-    const label = document.createElement("span");
-    label.className = "workspace-name";
-    label.textContent =
-      workspace.kind === "workspace" ? `↳ ${workspace.label}` : workspace.label;
-    button.append(led, label);
-    button.addEventListener("click", () => {
-      workspaceFilters.set(workspace.id, !workspaceFilters.get(workspace.id));
-      syncWorkspaceButtons();
-      refreshVisibleEvents();
-    });
-    workspaceList.append(button);
-  }
-  workspaceFilters.set(
-    "__unscoped__",
-    workspaceFilters.get("__unscoped__") ?? true,
-  );
-  const unscoped = document.createElement("button");
-  unscoped.type = "button";
-  unscoped.className = "workspace-chip unscoped-chip";
-  unscoped.dataset.workspace = "__unscoped__";
-  unscoped.title = "Events without a workspace path";
-  const led = document.createElement("i");
-  led.className = "workspace-led";
-  led.setAttribute("aria-hidden", "true");
-  const label = document.createElement("span");
-  label.className = "workspace-name";
-  label.textContent = "UNSCOPED";
-  unscoped.append(led, label);
-  unscoped.addEventListener("click", () => {
-    workspaceFilters.set("__unscoped__", !workspaceFilters.get("__unscoped__"));
-    syncWorkspaceButtons();
-    refreshVisibleEvents();
-  });
-  workspaceList.append(unscoped);
-  workspacesLoaded = true;
-  syncWorkspaceButtons();
-  refreshVisibleEvents();
-};
-const refreshWorkspaces = async () => {
-  try {
-    const response = await fetch("/api/workspaces", { cache: "no-store" });
-    if (!response.ok) throw new Error(`HTTP ${response.status}`);
-    const result = await response.json();
-    renderWorkspaces(result.workspaces || []);
-  } catch {
-    workspaceSignature = "";
-    if (!workspaceList.querySelector(".workspace-chip")) {
-      workspaceList.textContent = "WORKSPACE LIST UNAVAILABLE";
-    }
   }
 };
 const appendDetailEvent = (row, event) => {
@@ -270,7 +172,6 @@ const renderSpanList = () => {
 const updateTraceSummary = (trace) => {
   const latestEvent = trace.latestEvent;
   if (!latestEvent) return;
-  trace.row.dataset.workspace = latestEvent.workspace || "";
   trace.row.dataset.sessionId = latestEvent.sessionId || "";
   trace.stamp.textContent = timeOf(latestEvent.timestamp);
   trace.source.textContent = latestEvent.source || "gateway";
@@ -281,8 +182,7 @@ const updateTraceSummary = (trace) => {
   trace.row.classList.toggle("selected", selected);
   trace.trigger.setAttribute("aria-pressed", String(selected));
   trace.row.hidden =
-    !isWorkspaceEnabled(trace.row.dataset.workspace || null) ||
-    (selectedSession && trace.row.dataset.sessionId !== selectedSession);
+    selectedSession && trace.row.dataset.sessionId !== selectedSession;
 };
 const getTraceGroup = (event) => {
   const group = traceGroups.getOrCreate(event.traceId, () => {
@@ -410,7 +310,6 @@ const drainConsoleQueue = async () => {
 const appendLiveConsole = (event) => {
   if (!event.traceId || !event.spanId || !event.command) return;
   const common = {
-    workspace: event.workspace || null,
     sessionId: event.sessionId || "",
   };
   consoleQueue.push({ ...common, kind: "command", text: `$ ${event.command}` });
@@ -460,15 +359,34 @@ const appendMcp = (event) => appendTraceEvent(event);
 const updateSessionFilter = (sessionId) => {
   if (!sessionId || sessionIds.has(sessionId)) return;
   sessionIds.add(sessionId);
-  const option = document.createElement("option");
-  option.value = sessionId;
-  option.textContent =
-    sessionId.length > 24 ? `${sessionId.slice(0, 24)}…` : sessionId;
-  option.title = sessionId;
-  sessionFilter.append(option);
+  const number = sessionNumbers.size + 1;
+  sessionNumbers.set(sessionId, number);
+  const button = document.createElement("button");
+  button.type = "button";
+  button.className = "session-chip";
+  button.dataset.session = sessionId;
+  button.title = sessionId;
+  const led = document.createElement("i");
+  led.className = "session-led";
+  led.setAttribute("aria-hidden", "true");
+  const label = document.createElement("span");
+  label.className = "session-name";
+  label.textContent = `S${String(number).padStart(2, "0")} · ${sessionId.slice(0, 10)}`;
+  button.append(led, label);
+  button.addEventListener("click", () => {
+    selectedSession = sessionId;
+    syncSessionButtons();
+    refreshVisibleEvents();
+  });
+  sessionList.append(button);
+  syncSessionButtons();
 };
-sessionFilter.addEventListener("change", () => {
-  selectedSession = sessionFilter.value;
+sessionList.addEventListener("click", (event) => {
+  const button = event.target.closest(".session-chip");
+  if (!button || !sessionList.contains(button) || button.dataset.session)
+    return;
+  selectedSession = "";
+  syncSessionButtons();
   refreshVisibleEvents();
 });
 const trimEventGroups = () => {
@@ -484,10 +402,10 @@ const trimEventGroups = () => {
 const receive = (event) => {
   updateSessionFilter(event.sessionId);
   if (event.type === "mcp") {
-    flashWorkspace(event.workspace);
+    flashSession(event.sessionId);
     appendMcp(event);
   } else if (event.type === "shell") {
-    flashWorkspace(event.workspace);
+    flashSession(event.sessionId);
     appendShell(event);
   }
 };
@@ -610,6 +528,4 @@ setInterval(refreshStatus, 2000);
 setInterval(refreshSandbox, 3000);
 refreshStatus();
 refreshSandbox();
-refreshWorkspaces();
-setInterval(refreshWorkspaces, 15000);
 connect();

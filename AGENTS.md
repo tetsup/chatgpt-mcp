@@ -14,8 +14,8 @@ Missing or malformed Trace IDs must not be placed in an arbitrary shared group. 
 
 ## Command Center display behavior
 
-- The session filter enumerates distinct observed `x-openai-session` values; an all-sessions option is the default.
+- The session filter enumerates distinct observed `x-openai-session` values as horizontally scrollable buttons. The selected session has an active visual state; its activity indicator pulses when an event arrives. An all-sessions button is the default.
 - Panel **01 / MCP Activity** has one selectable item per Trace ID, labeled `id:N`. Do not display `requestId` as the item's identifier.
 - Selecting a Trace ID populates panel **02 / Spans** with one item per valid Span ID in that trace. Each Span ID item owns its status and severity; do not merge status across sibling spans. Its detail contains only events associated with that Span ID.
 - Panel **03 / Live Console** accepts command-output events only when Trace ID, Span ID, and command are present. Show the command followed by its returned output, appending output lines at the tail one line every 100 ms. Keep the newest lines at the bottom and follow the tail as it grows.
-- Session and workspace filters apply consistently to the Trace list, Span list, and Live Console. Events without Trace ID are intentionally omitted from panel 01; events without a valid Span ID are omitted from panel 02; events without a command-associated Span are omitted from panel 03.
+- The session filter applies consistently to the Trace list, Span list, and Live Console. There is no workspace filter in the dashboard. Events without Trace ID are intentionally omitted from panel 01; events without a valid Span ID are omitted from panel 02; events without a command-associated Span are omitted from panel 03.

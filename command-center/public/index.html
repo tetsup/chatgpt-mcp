@@ -24,15 +24,17 @@
         <time id="clock">--:--:--</time>
       </header>
       <nav class="session-strip" aria-label="Chat session filter">
-        <label for="session-filter">SESSION</label>
-        <select id="session-filter">
-          <option value="">ALL SESSIONS</option>
-        </select>
-      </nav>
-      <nav class="workspace-strip" aria-label="Workspace activity filters">
-        <span class="workspace-caption">WORKSPACES</span>
-        <div class="workspace-list" id="workspace-list">
-          <span class="workspace-loading">DISCOVERING DIRECTORIES</span>
+        <span class="session-caption">SESSIONS</span>
+        <div class="session-list" id="session-list">
+          <button
+            class="session-chip selected"
+            type="button"
+            data-session=""
+            aria-pressed="true"
+          >
+            <i class="session-led" aria-hidden="true"></i>
+            <span class="session-name">ALL SESSIONS</span>
+          </button>
         </div>
       </nav>
       <section class="metrics">
