@@ -34,17 +34,42 @@ export class TraceGroupStore {
         key,
         traceId: key,
         ...create(),
+        spans: new Map(),
         latestEvent: null,
-        statusEvent: null,
-        severity: "normal",
       };
       this.#groups.set(key, group);
     }
     return group;
   }
+  get(traceId) {
+    return typeof traceId === "string"
+      ? this.#groups.get(traceId.toLowerCase()) || null
+      : null;
+  }
+  values() {
+    return this.#groups.values();
+  }
 }
 
-export function applyTraceGroupEvent(group, event) {
+export function getOrCreateSpan(traceGroup, spanId, create) {
+  if (typeof spanId !== "string" || !/^[\da-f]{16}$/i.test(spanId)) return null;
+  const key = spanId.toLowerCase();
+  let span = traceGroup.spans.get(key);
+  if (!span) {
+    span = {
+      key,
+      spanId: key,
+      ...create(),
+      latestEvent: null,
+      statusEvent: null,
+      severity: "normal",
+    };
+    traceGroup.spans.set(key, span);
+  }
+  return span;
+}
+
+export function applySpanEvent(group, event) {
   if (isLaterEvent(event, group.latestEvent)) group.latestEvent = event;
   if (event.status) {
     const currentTerminal = terminalStatuses.has(group.statusEvent?.status);

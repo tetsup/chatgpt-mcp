@@ -1,13 +1,19 @@
-import { TraceGroupStore, applyTraceGroupEvent } from "./request-groups.js";
+import {
+  TraceGroupStore,
+  getOrCreateSpan,
+  applySpanEvent,
+} from "./request-groups.js";
 
 const mcp = document.querySelector("#mcp-log");
 const liveConsole = document.querySelector("#live-console");
+const spanList = document.querySelector("#span-list");
 const workspaceList = document.querySelector("#workspace-list");
 const traceGroups = new TraceGroupStore();
 const sessionFilter = document.querySelector("#session-filter");
 const sessionIds = new Set();
 let selectedSession = "";
 let traceSequence = 0;
+let selectedTraceId = "";
 const traceNumbers = new Map();
 const consoleQueue = [];
 let consoleDraining = false;
@@ -122,6 +128,7 @@ const refreshVisibleEvents = () => {
       (selectedSession && row.dataset.sessionId !== selectedSession);
   }
   renderLiveConsole();
+  renderSpanList();
   if (![...mcpEventRows].some((row) => !row.hidden)) {
     if (!mcp.querySelector(".empty-events")) {
       const empty = document.createElement("p");
@@ -236,44 +243,55 @@ const appendDetailEvent = (row, event) => {
   output.append(entry);
   while (output.children.length > 100) output.firstElementChild.remove();
 };
-const updateGroupSummary = (group, event) => {
-  applyTraceGroupEvent(group, event);
-  const { row, stamp, source, title, state, traceIdLabel } = group;
-  const latestEvent = group.latestEvent;
-  const statusEvent = group.statusEvent || latestEvent;
-  row.classList.remove(
-    "severity-normal",
-    "severity-warning",
-    "severity-critical",
-  );
-  row.classList.add(`severity-${group.severity}`);
-  row.dataset.workspace = latestEvent.workspace || row.dataset.workspace || "";
-  row.dataset.sessionId = latestEvent.sessionId || row.dataset.sessionId || "";
-  stamp.textContent = timeOf(latestEvent.timestamp);
-  source.textContent = latestEvent.source || "gateway";
-  title.textContent = `id:${traceNumbers.get(group.traceId)}`;
-  state.textContent = (
-    statusEvent.status ||
-    statusEvent.stream ||
-    "observed"
-  ).toUpperCase();
-  if (Number.isFinite(statusEvent.durationMs))
-    state.textContent += ` · ${statusEvent.durationMs} ms`;
-  traceIdLabel.textContent = "";
-  row.hidden =
-    !isWorkspaceEnabled(row.dataset.workspace || null) ||
-    (selectedSession && row.dataset.sessionId !== selectedSession);
-  mcp.prepend(row);
+const renderSpanList = () => {
+  spanList.replaceChildren();
+  const trace = traceGroups.get(selectedTraceId);
+  if (!trace || trace.row.hidden) {
+    const empty = document.createElement("p");
+    empty.className = "muted";
+    empty.textContent = "Select a Trace ID to inspect its spans.";
+    spanList.append(empty);
+    return;
+  }
+  const spans = [...trace.spans.values()].sort((a, b) => {
+    const aTime = Date.parse(a.latestEvent?.timestamp) || 0;
+    const bTime = Date.parse(b.latestEvent?.timestamp) || 0;
+    return bTime - aTime;
+  });
+  if (!spans.length) {
+    const empty = document.createElement("p");
+    empty.className = "muted";
+    empty.textContent = "No span events for this Trace ID yet.";
+    spanList.append(empty);
+    return;
+  }
+  for (const span of spans) spanList.append(span.row);
+};
+const updateTraceSummary = (trace) => {
+  const latestEvent = trace.latestEvent;
+  if (!latestEvent) return;
+  trace.row.dataset.workspace = latestEvent.workspace || "";
+  trace.row.dataset.sessionId = latestEvent.sessionId || "";
+  trace.stamp.textContent = timeOf(latestEvent.timestamp);
+  trace.source.textContent = latestEvent.source || "gateway";
+  trace.title.textContent = `id:${traceNumbers.get(trace.traceId)}`;
+  trace.state.textContent = `${trace.spans.size} SPAN${trace.spans.size === 1 ? "" : "S"}`;
+  trace.traceIdLabel.textContent = trace.traceId.slice(0, 12);
+  const selected = selectedTraceId === trace.traceId;
+  trace.row.classList.toggle("selected", selected);
+  trace.trigger.setAttribute("aria-pressed", String(selected));
+  trace.row.hidden =
+    !isWorkspaceEnabled(trace.row.dataset.workspace || null) ||
+    (selectedSession && trace.row.dataset.sessionId !== selectedSession);
 };
 const getTraceGroup = (event) => {
   const group = traceGroups.getOrCreate(event.traceId, () => {
     const row = document.createElement("article");
     row.className = "event-row";
-    row.dataset.workspace = event.workspace || "";
     const trigger = document.createElement("button");
     trigger.type = "button";
     trigger.className = "event";
-    trigger.setAttribute("aria-expanded", "false");
+    trigger.setAttribute("aria-pressed", "false");
     const meta = document.createElement("div");
     meta.className = "meta";
     const stamp = document.createElement("span");
@@ -289,16 +307,11 @@ const getTraceGroup = (event) => {
     state.className = "event-state";
     const traceIdLabel = document.createElement("span");
     traceIdLabel.className = "event-trace-id";
-    const output = document.createElement("div");
-    output.className = "event-output";
     statusLine.append(state, traceIdLabel);
     trigger.append(meta, title, statusLine);
-    trigger.addEventListener("click", () => {
-      const expanded = row.classList.toggle("expanded");
-      trigger.setAttribute("aria-expanded", String(expanded));
-    });
-    row.append(trigger, output);
     const created = {
+      key: event.traceId.toLowerCase(),
+      traceId: event.traceId.toLowerCase(),
       row,
       trigger,
       stamp,
@@ -306,10 +319,16 @@ const getTraceGroup = (event) => {
       title,
       state,
       traceIdLabel,
-      output,
+      spans: new Map(),
+      latestEvent: null,
     };
+    trigger.addEventListener("click", () => {
+      selectedTraceId = created.traceId;
+      for (const item of traceGroups.values()) updateTraceSummary(item);
+      renderSpanList();
+    });
+    row.append(trigger);
     mcpEventRows.add(row);
-    row.dataset.sessionId = event.sessionId || "";
     mcp.querySelector(":scope > .muted")?.remove();
     mcp.prepend(row);
     return created;
@@ -320,6 +339,58 @@ const getTraceGroup = (event) => {
     mcp.prepend(group.row);
   }
   return group;
+};
+const getSpanGroup = (trace, event) => {
+  const existing = trace.spans.get(event.spanId.toLowerCase());
+  if (existing) return existing;
+  const row = document.createElement("article");
+  row.className = "span-row";
+  const trigger = document.createElement("button");
+  trigger.type = "button";
+  trigger.className = "span";
+  trigger.setAttribute("aria-expanded", "false");
+  const heading = document.createElement("div");
+  heading.className = "span-heading";
+  const id = document.createElement("strong");
+  id.textContent = event.spanId.toLowerCase();
+  const state = document.createElement("span");
+  state.className = "span-state";
+  heading.append(id, state);
+  const meta = document.createElement("div");
+  meta.className = "span-meta";
+  trigger.append(heading, meta);
+  const output = document.createElement("div");
+  output.className = "event-output";
+  trigger.addEventListener("click", () => {
+    const expanded = row.classList.toggle("expanded");
+    trigger.setAttribute("aria-expanded", String(expanded));
+  });
+  row.append(trigger, output);
+  return getOrCreateSpan(trace, event.spanId, () => ({
+    row,
+    trigger,
+    state,
+    meta,
+  }));
+};
+const updateSpanSummary = (span, event) => {
+  applySpanEvent(span, event);
+  const latestEvent = span.latestEvent;
+  const statusEvent = span.statusEvent || latestEvent;
+  span.row.classList.remove(
+    "severity-normal",
+    "severity-warning",
+    "severity-critical",
+  );
+  span.row.classList.add(`severity-${span.severity}`);
+  span.state.textContent = (
+    statusEvent.status ||
+    statusEvent.stream ||
+    "observed"
+  ).toUpperCase();
+  if (Number.isFinite(statusEvent.durationMs))
+    span.state.textContent += ` · ${statusEvent.durationMs} ms`;
+  span.meta.textContent = `${timeOf(latestEvent.timestamp)} · ${latestEvent.command || latestEvent.source || "MCP request"}`;
 };
 const drainConsoleQueue = async () => {
   if (consoleDraining) return;
@@ -358,17 +429,28 @@ const appendLiveConsole = (event) => {
 };
 const appendTraceEvent = (event) => {
   if (!event.traceId) return;
-  let number = traceNumbers.get(event.traceId);
+  let number = traceNumbers.get(event.traceId.toLowerCase());
   if (!number) {
     number = ++traceSequence;
-    traceNumbers.set(event.traceId, number);
+    traceNumbers.set(event.traceId.toLowerCase(), number);
   }
-  const group = getTraceGroup(event);
-  if (!group) return;
-  appendDetailEvent(group.row, event);
-  updateGroupSummary(group, event);
+  const trace = getTraceGroup(event);
+  if (!trace) return;
+  if (
+    !trace.latestEvent ||
+    Date.parse(event.timestamp) >= Date.parse(trace.latestEvent.timestamp)
+  )
+    trace.latestEvent = event;
+  if (event.spanId && /^[\da-f]{16}$/i.test(event.spanId)) {
+    const span = getSpanGroup(trace, event);
+    appendDetailEvent(span.row, event);
+    updateSpanSummary(span, event);
+  }
+  updateTraceSummary(trace);
+  mcp.prepend(trace.row);
+  if (selectedTraceId === trace.traceId) renderSpanList();
   trimEventGroups();
-  if (!group.row.hidden) mcp.querySelector(".empty-events")?.remove();
+  if (!trace.row.hidden) mcp.querySelector(".empty-events")?.remove();
 };
 const appendShell = (event) => {
   if (event.traceId && event.spanId && event.command) appendLiveConsole(event);

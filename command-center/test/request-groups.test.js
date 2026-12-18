@@ -2,7 +2,8 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
   TraceGroupStore,
-  applyTraceGroupEvent,
+  applySpanEvent,
+  getOrCreateSpan,
 } from "../public/request-groups.js";
 
 const trace = "6b249a5600000000e6fc96e70b0c3a80";
@@ -45,7 +46,7 @@ test("terminal status and latest event remain deterministic under reordering", (
     [events[1], events[2], events[0]],
   ].map((ordered) => {
     const group = { severity: "normal" };
-    for (const item of ordered) applyTraceGroupEvent(group, item);
+    for (const item of ordered) applySpanEvent(group, item);
     return {
       latest: group.latestEvent.timestamp,
       status: group.statusEvent.status,
@@ -59,7 +60,32 @@ test("terminal status and latest event remain deterministic under reordering", (
 
 test("failure wins a same-timestamp terminal status tie", () => {
   const group = { severity: "normal" };
-  applyTraceGroupEvent(group, event("completed", "2026-12-17T10:00:02Z"));
-  applyTraceGroupEvent(group, event("failed", "2026-12-17T10:00:02Z"));
+  applySpanEvent(group, event("completed", "2026-12-17T10:00:02Z"));
+  applySpanEvent(group, event("failed", "2026-12-17T10:00:02Z"));
   assert.equal(group.statusEvent.status, "failed");
+});
+
+test("Span IDs maintain independent status within one Trace ID", () => {
+  const groups = new TraceGroupStore();
+  const traceGroup = groups.getOrCreate(trace, () => ({}));
+  const first = getOrCreateSpan(traceGroup, "1b97c3dd80444f7f", () => ({}));
+  const second = getOrCreateSpan(traceGroup, "6ed00305c54eb507", () => ({}));
+  assert.notEqual(first, second);
+  assert.equal(
+    getOrCreateSpan(traceGroup, "1B97C3DD80444F7F", () => ({})),
+    first,
+  );
+  applySpanEvent(first, event("completed", "2026-12-18T10:00:02Z"));
+  applySpanEvent(second, event("started", "2026-12-18T10:00:03Z"));
+  assert.equal(first.statusEvent.status, "completed");
+  assert.equal(second.statusEvent.status, "started");
+});
+
+test("malformed Span IDs are not grouped", () => {
+  const groups = new TraceGroupStore();
+  const traceGroup = groups.getOrCreate(trace, () => ({}));
+  assert.equal(
+    getOrCreateSpan(traceGroup, "not-a-span", () => ({})),
+    null,
+  );
 });

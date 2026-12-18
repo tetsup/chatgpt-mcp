@@ -533,6 +533,7 @@ footer b {
     grid-template-rows: minmax(0, 1.2fr) minmax(90px, 0.45fr) minmax(0, 0.9fr);
   }
   .activity-panel,
+  .span-panel,
   .console-panel,
   .system-panel {
     grid-column: 1;
@@ -930,4 +931,125 @@ footer b {
 }
 .console-line.stderr {
   color: var(--red);
+}
+
+/* Trace selection reveals independently tracked Span ID entries. */
+.panels {
+  grid-template-rows: minmax(130px, 1fr) minmax(110px, 0.85fr) auto;
+}
+.activity-panel {
+  grid-column: 1;
+  grid-row: 1;
+}
+.console-panel {
+  grid-column: 1;
+  grid-row: 3;
+}
+.system-panel {
+  grid-column: 2;
+  grid-row: 1 / 4;
+}
+.event-row.selected {
+  background: #142d3a;
+  box-shadow: inset 2px 0 var(--cyan);
+}
+.event-row .event[aria-pressed="true"] {
+  background: #142d3a;
+}
+.event-trace-id {
+  color: var(--muted);
+  font-size: 8px;
+}
+.span-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+}
+.span-row {
+  flex: 0 0 auto;
+  border-bottom: 1px solid #172b38;
+}
+.span-row .span {
+  display: block;
+  width: 100%;
+  padding: 7px 8px;
+  border: 0;
+  background: transparent;
+  color: var(--text);
+  text-align: left;
+  font: inherit;
+  cursor: pointer;
+}
+.span-row .span:hover,
+.span-row.expanded .span {
+  background: #132735;
+}
+.span-heading {
+  display: flex;
+  justify-content: space-between;
+  gap: 10px;
+  align-items: center;
+}
+.span-heading strong {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  color: var(--cyan);
+  font-size: 10px;
+  font-weight: 500;
+}
+.span-state {
+  flex: 0 0 auto;
+  color: var(--muted);
+  font-size: 9px;
+}
+.span-meta {
+  margin-top: 2px;
+  color: var(--muted);
+  font-size: 9px;
+  overflow-wrap: anywhere;
+}
+.span-row.severity-warning .span-heading strong {
+  color: var(--amber);
+}
+.span-row.severity-critical .span-heading strong {
+  color: var(--red);
+}
+.span-row .event-output {
+  max-height: 0;
+}
+.span-row.expanded .event-output {
+  max-height: 150px;
+}
+@media (max-width: 650px) {
+  .panels {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: minmax(130px, 1.2fr) minmax(110px, 0.9fr) auto minmax(
+        180px,
+        1fr
+      );
+  }
+  .activity-panel,
+  .span-panel,
+  .console-panel,
+  .system-panel {
+    grid-column: 1;
+    grid-row: auto;
+  }
+  .console-panel {
+    grid-row: 3;
+  }
+  .system-panel {
+    grid-row: 4;
+  }
+}
+
+.span-panel {
+  grid-column: 1;
+  grid-row: 2;
+}
+@media (max-width: 650px) {
+  .span-panel {
+    grid-column: 1;
+    grid-row: 2;
+  }
 }

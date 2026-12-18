@@ -50,16 +50,25 @@
         <article class="panel activity-panel">
           <div class="panel-head">
             <span><b>01</b> MCP ACTIVITY</span>
-            <em>SELECT AN ITEM FOR STDOUT</em>
+            <em>SELECT A TRACE TO VIEW SPANS</em>
           </div>
           <div class="event-list" id="mcp-log" aria-live="polite">
             <p class="muted">Waiting for MCP requests...</p>
           </div>
         </article>
+        <article class="panel span-panel">
+          <div class="panel-head">
+            <span><b>02</b> SPANS</span>
+            <em>SELECT A TRACE</em>
+          </div>
+          <div class="event-list span-list" id="span-list" aria-live="polite">
+            <p class="muted">Select a Trace ID to inspect its spans.</p>
+          </div>
+        </article>
         <article class="panel console-panel">
           <div class="panel-head">
-            <span><b>02</b> LIVE CONSOLE</span
-            ><em class="live">STREAM / TAIL</em>
+            <span><b>03</b> LIVE CONSOLE</span>
+            <em class="live">STREAM / TAIL</em>
           </div>
           <div class="live-console" id="live-console" aria-live="off">
             <p class="muted">Waiting for command output...</p>
@@ -67,7 +76,7 @@
         </article>
         <article class="panel system-panel">
           <div class="panel-head">
-            <span><b>03</b> LINUX SANDBOX</span>
+            <span><b>04</b> LINUX SANDBOX</span>
             <em id="sandbox-status">CONNECTING</em>
           </div>
           <div class="system-content">
