@@ -759,6 +759,188 @@ footer b {
   color: var(--red);
 }
 
+/* Trace and Span lists use explicit button and disclosure layouts. */
+#mcp-log,
+#span-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+}
+.event-row,
+.span-row {
+  flex: 0 0 auto;
+  min-width: 0;
+  border-bottom: 1px solid #172b38;
+}
+.event-row[hidden] {
+  display: none;
+}
+.event-row .event {
+  display: block;
+  width: 100%;
+  max-height: none;
+  overflow: visible;
+  padding: 7px 8px;
+  border: 0;
+  border-radius: 2px;
+  background: transparent;
+  color: var(--text);
+  text-align: left;
+  font: inherit;
+  font-size: 10px;
+  line-height: 1.4;
+  cursor: pointer;
+}
+.event-row .event:hover,
+.event-row.selected .event,
+.event-row .event[aria-pressed="true"] {
+  background: #132735;
+}
+.event-row.selected .event {
+  box-shadow: inset 2px 0 var(--cyan);
+}
+.event-row .event:focus-visible,
+.span-row .span:focus-visible {
+  outline: 1px solid var(--cyan);
+  outline-offset: -1px;
+}
+.event-row .event .meta {
+  display: flex;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 3px;
+  color: var(--muted);
+}
+.event-row .event strong {
+  display: block;
+  color: var(--cyan);
+  font-size: 11px;
+  font-weight: 500;
+  overflow-wrap: anywhere;
+}
+.event-status-line {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: baseline;
+  column-gap: 10px;
+  margin-top: 2px;
+}
+.event-row .event-state {
+  display: block;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  color: var(--muted);
+  font-size: 9px;
+}
+.event-trace-id {
+  min-width: 0;
+  color: var(--muted);
+  font-size: 8px;
+  overflow-wrap: anywhere;
+  text-align: right;
+}
+.event-row.severity-warning .event strong,
+.span-row.severity-warning .span-heading strong {
+  color: var(--amber);
+}
+.event-row.failed .event strong,
+.event-row.severity-critical .event strong,
+.span-row.severity-critical .span-heading strong {
+  color: var(--red);
+}
+.span-row .span {
+  display: block;
+  width: 100%;
+  max-height: none;
+  overflow: visible;
+  padding: 7px 8px;
+  border: 0;
+  border-radius: 2px;
+  background: transparent;
+  color: var(--text);
+  text-align: left;
+  font: inherit;
+  line-height: 1.4;
+  cursor: pointer;
+}
+.span-row .span:hover,
+.span-row.expanded .span {
+  background: #132735;
+}
+.span-heading {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+  min-width: 0;
+}
+.span-heading strong {
+  flex: 1 1 auto;
+  min-width: 0;
+  color: var(--cyan);
+  font-size: 10px;
+  font-weight: 500;
+  overflow-wrap: anywhere;
+}
+.span-state {
+  flex: 0 0 auto;
+  max-width: 45%;
+  color: var(--muted);
+  font-size: 9px;
+  text-align: right;
+  overflow-wrap: anywhere;
+}
+.span-meta {
+  margin-top: 3px;
+  color: var(--muted);
+  font-size: 9px;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+.event-output {
+  max-height: 0;
+  padding: 0 10px;
+  overflow: hidden;
+  border-top: 0 solid var(--line);
+  background: #07111a;
+  transition:
+    max-height 240ms ease,
+    padding 240ms ease,
+    border-width 240ms ease;
+}
+.span-row.expanded .event-output {
+  max-height: 150px;
+  padding: 7px 10px;
+  overflow: auto;
+  border-top-width: 1px;
+  scrollbar-width: thin;
+  scrollbar-color: #25495b transparent;
+}
+.event-detail-entry {
+  min-width: 0;
+}
+.event-detail-meta {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 3px 10px;
+  margin-bottom: 3px;
+  color: var(--muted);
+  font-size: 9px;
+}
+.stdout-block {
+  margin: 0 0 6px;
+  color: #9bb5c1;
+  font:
+    10px/1.45 ui-monospace,
+    SFMono-Regular,
+    Menlo,
+    Consolas,
+    monospace;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
 /* Trace selection reveals independently tracked Span ID entries. */
 .panels {
   grid-template-rows: minmax(130px, 1fr) minmax(110px, 0.85fr) auto;
@@ -839,12 +1021,6 @@ footer b {
 }
 .span-row.severity-critical .span-heading strong {
   color: var(--red);
-}
-.span-row .event-output {
-  max-height: 0;
-}
-.span-row.expanded .event-output {
-  max-height: 150px;
 }
 @media (max-width: 650px) {
   .panels {
