@@ -18,16 +18,20 @@ function fingerprintHeader(value) {
 }
 
 function logHeaders(label, headers) {
-  const safeHeaders = Object.fromEntries(
-    Object.entries(headers).map(([name, value]) => [
-      name,
-      sensitiveHeaders.has(name.toLowerCase())
-        ? fingerprintHeader(value)
-        : value,
-    ]),
-  );
+  const entries = Array.isArray(headers)
+    ? Array.from({ length: Math.floor(headers.length / 2) }, (_, index) => [
+        headers[index * 2],
+        headers[index * 2 + 1],
+      ])
+    : Object.entries(headers);
+  const loggedHeaders = entries.map(([name, value]) => [
+    name,
+    sensitiveHeaders.has(name.toLowerCase())
+      ? fingerprintHeader(value)
+      : value,
+  ]);
   console.log(`[mcp-gateway] ${label}:`);
-  console.log(JSON.stringify(safeHeaders));
+  console.log(JSON.stringify(loggedHeaders));
 }
 
 const hopByHopHeaders = new Set([
@@ -252,7 +256,7 @@ export function createGatewayServer({
       return;
     }
 
-    logHeaders("inbound request headers", req.headers);
+    logHeaders("inbound request headers", req.rawHeaders);
 
     // The upstream endpoint is fixed; never propagate the incoming request target.
     const target = new URL("/mcp", upstream);
@@ -279,7 +283,7 @@ export function createGatewayServer({
             responseHeaders[name] = value;
           }
         }
-        logHeaders("upstream response headers", proxyRes.headers);
+        logHeaders("upstream response headers", proxyRes.rawHeaders);
         logHeaders("outbound response headers", responseHeaders);
         res.writeHead(proxyRes.statusCode || 502, responseHeaders);
 

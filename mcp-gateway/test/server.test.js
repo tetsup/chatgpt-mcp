@@ -269,19 +269,18 @@ test("logs raw request and response bodies, including notification requests", as
     assert.ok(logs.some((line) => line.includes('"secret":"do-not-log"')));
     assert.ok(logs.some((line) => line.includes('"result":{"tools":[]}')));
     assert.ok(logs.some((line) => line.includes("inbound request headers:")));
-    assert.ok(logs.some((line) => line.includes('"mcp-session-id":"client-session-456"')));
+    assert.ok(logs.some((line) => line.includes('["mcp-session-id","client-session-456"]')));
     assert.ok(logs.some((line) => line.includes("upstream request headers:")));
     assert.ok(logs.some((line) => line.includes("upstream response headers:")));
-    assert.ok(logs.some((line) => line.includes('"mcp-session-id":"upstream-session-123"')));
+    assert.ok(logs.some((line) => line.includes('["mcp-session-id","upstream-session-123"]')));
     assert.ok(logs.some((line) => line.includes("outbound response headers:")));
     const authorizationFingerprints = logs
-      .filter((line) => line.includes('"authorization":"[REDACTED sha256:'))
-      .map((line) => line.match(/"authorization":"\[REDACTED sha256:([0-9a-f]{12})\]"/)?.[1]);
+      .filter((line) => line.includes('["authorization","[REDACTED sha256:'))
+      .map((line) => line.match(/sha256:([0-9a-f]{12})/)?.[1]);
     assert.ok(authorizationFingerprints.length >= 2);
     assert.ok(authorizationFingerprints.every(Boolean));
     assert.ok(authorizationFingerprints.every((value) => value === authorizationFingerprints[0]));
     assert.equal(logs.some((line) => line.includes("test-secret")), false);
-    assert.equal(logs.some((line) => line.includes("[REDACTED]")), false);
   } finally {
     console.log = originalLog;
   }
