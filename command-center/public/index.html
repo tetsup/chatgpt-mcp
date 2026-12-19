@@ -23,10 +23,18 @@
         <div class="status"><i></i><span id="connection">CONNECTING</span></div>
         <time id="clock">--:--:--</time>
       </header>
-      <nav class="workspace-strip" aria-label="Workspace activity filters">
-        <span class="workspace-caption">WORKSPACES</span>
-        <div class="workspace-list" id="workspace-list">
-          <span class="workspace-loading">DISCOVERING DIRECTORIES</span>
+      <nav class="session-strip" aria-label="Chat session filter">
+        <span class="session-caption">SESSIONS</span>
+        <div class="session-list" id="session-list">
+          <button
+            class="session-chip selected"
+            type="button"
+            data-session=""
+            aria-pressed="true"
+          >
+            <i class="session-led" aria-hidden="true"></i>
+            <span class="session-name">ALL SESSIONS</span>
+          </button>
         </div>
       </nav>
       <section class="metrics">
@@ -42,53 +50,121 @@
       </section>
       <section class="panels">
         <article class="panel activity-panel">
-          <div class="panel-head">
+          <button
+            class="panel-head panel-toggle"
+            type="button"
+            aria-expanded="true"
+            aria-controls="panel-content-01"
+          >
             <span><b>01</b> MCP ACTIVITY</span>
-            <em>SELECT AN ITEM FOR STDOUT</em>
+            <span class="panel-head-meta"
+              ><em>SELECT A TRACE TO VIEW SPANS</em><i aria-hidden="true"></i
+            ></span>
+          </button>
+          <div class="panel-content" id="panel-content-01">
+            <div class="event-list" id="mcp-log" aria-live="polite">
+              <p class="muted">Waiting for MCP requests...</p>
+            </div>
           </div>
-          <div class="event-list" id="mcp-log" aria-live="polite">
-            <p class="muted">Waiting for MCP requests...</p>
+        </article>
+        <article class="panel span-panel">
+          <button
+            class="panel-head panel-toggle"
+            type="button"
+            aria-expanded="true"
+            aria-controls="panel-content-02"
+          >
+            <span><b>02</b> SPANS</span>
+            <span class="panel-head-meta"
+              ><em>SELECT A TRACE</em><i aria-hidden="true"></i
+            ></span>
+          </button>
+          <div class="panel-content" id="panel-content-02">
+            <div class="event-list span-list" id="span-list" aria-live="polite">
+              <p class="muted">Select a Trace ID to inspect its spans.</p>
+            </div>
           </div>
         </article>
         <article class="panel console-panel">
-          <div class="panel-head">
-            <span><b>02</b> LIVE CONSOLE</span
-            ><em class="live">STREAM / TAIL</em>
+          <button
+            class="panel-head panel-toggle"
+            type="button"
+            aria-expanded="true"
+            aria-controls="panel-content-03"
+          >
+            <span><b>03</b> LIVE CONSOLE</span>
+            <span class="panel-head-meta"
+              ><em class="live">STREAM / TAIL</em><i aria-hidden="true"></i
+            ></span>
+          </button>
+          <div class="panel-content" id="panel-content-03">
+            <div class="live-console" id="live-console" aria-live="off">
+              <p class="muted">Waiting for command output...</p>
+            </div>
           </div>
-          <div class="live-console" id="live-console" aria-live="off">
-            <p class="muted">Waiting for command output...</p>
+        </article>
+        <article class="panel error-panel">
+          <button
+            class="panel-head panel-toggle"
+            type="button"
+            aria-expanded="true"
+            aria-controls="panel-content-04"
+          >
+            <span><b>04</b> ERRORS</span>
+            <span class="panel-head-meta"
+              ><em>COMMAND / COMMUNICATION FAILURES</em
+              ><i aria-hidden="true"></i
+            ></span>
+          </button>
+          <div class="panel-content" id="panel-content-04">
+            <div
+              class="event-list error-list"
+              id="error-list"
+              aria-live="polite"
+            >
+              <p class="muted">No errors observed.</p>
+            </div>
           </div>
         </article>
         <article class="panel system-panel">
-          <div class="panel-head">
-            <span><b>03</b> LINUX SANDBOX</span>
-            <em id="sandbox-status">CONNECTING</em>
-          </div>
-          <div class="system-content">
-            <div class="host">
-              <span>NODE</span><strong id="hostname">--</strong>
+          <button
+            class="panel-head panel-toggle"
+            type="button"
+            aria-expanded="true"
+            aria-controls="panel-content-05"
+          >
+            <span><b>05</b> LINUX SANDBOX</span>
+            <span class="panel-head-meta"
+              ><em id="sandbox-status">CONNECTING</em><i aria-hidden="true"></i
+            ></span>
+          </button>
+          <div class="panel-content" id="panel-content-05">
+            <div class="system-content">
+              <div class="host">
+                <span>NODE</span><strong id="hostname">--</strong>
+              </div>
+              <div class="host">
+                <span>PLATFORM</span><strong id="platform">--</strong>
+              </div>
+              <div class="host">
+                <span>UPTIME</span><strong id="uptime">--</strong>
+              </div>
+              <div class="meter-label">
+                <span>CPU / ALLOCATED LIMIT</span
+                ><strong id="cpu-label">--</strong>
+              </div>
+              <div class="meter"><i id="cpu-bar"></i></div>
+              <div class="meter-label">
+                <span>MEMORY</span><strong id="memory-label">--</strong>
+              </div>
+              <div class="meter"><i id="memory-bar"></i></div>
+              <div class="host">
+                <span>PROCESSES</span><strong id="processes">--</strong>
+              </div>
+              <p class="footnote" id="telemetry-note">
+                WAITING FOR SANDBOX TELEMETRY
+              </p>
             </div>
-            <div class="host">
-              <span>PLATFORM</span><strong id="platform">--</strong>
-            </div>
-            <div class="host">
-              <span>UPTIME</span><strong id="uptime">--</strong>
-            </div>
-            <div class="meter-label">
-              <span>CPU / ALLOCATED LIMIT</span
-              ><strong id="cpu-label">--</strong>
-            </div>
-            <div class="meter"><i id="cpu-bar"></i></div>
-            <div class="meter-label">
-              <span>MEMORY</span><strong id="memory-label">--</strong>
-            </div>
-            <div class="meter"><i id="memory-bar"></i></div>
-            <div class="host">
-              <span>PROCESSES</span><strong id="processes">--</strong>
-            </div>
-            <p class="footnote" id="telemetry-note">
-              WAITING FOR SANDBOX TELEMETRY
-            </p>
           </div>
         </article>
       </section>
@@ -97,6 +173,6 @@
         <span>EVENT INGESTION: <b id="bus-status">INITIALIZING</b></span>
       </footer>
     </main>
-    <script src="/app.js" defer></script>
+    <script type="module" src="/app.js"></script>
   </body>
 </html>

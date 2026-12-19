@@ -8,6 +8,11 @@ const root = path.dirname(fileURLToPath(import.meta.url));
 const publicRoot = path.resolve(root, "public");
 const workspaceRoot = path.resolve(process.env.WORKSPACE_ROOT || "/workspace");
 const port = Number(process.env.PORT || 8788);
+const traceActiveWindowSeconds =
+  Number.isFinite(Number(process.env.TRACE_ACTIVE_WINDOW_SECONDS)) &&
+  Number(process.env.TRACE_ACTIVE_WINDOW_SECONDS) > 0
+    ? Math.min(300, Number(process.env.TRACE_ACTIVE_WINDOW_SECONDS))
+    : 10;
 const clients = new Set();
 const history = [];
 const maxHistory = 500;
@@ -238,6 +243,10 @@ const server = http.createServer(async (req, res) => {
     return json(res, 200, statusSnapshot());
   }
 
+  if (url.pathname === "/api/config" && req.method === "GET") {
+    return json(res, 200, { traceActiveWindowSeconds });
+  }
+
   if (url.pathname === "/api/sandbox" && req.method === "GET") {
     return json(res, 200, sandbox);
   }
@@ -306,14 +315,31 @@ const server = http.createServer(async (req, res) => {
           typeof event.message === "string"
             ? event.message.slice(0, 16000)
             : "",
-        // Every MCP activity row needs an identity. Older or synthetic
-        // producers may omit callId; keep those events visible but unpaired.
+        // Preserve the producer's call identity; never substitute the
+        // Command Center event sequence for a request-level identifier.
         callId:
           typeof event.callId === "string" && event.callId.length
             ? event.callId.slice(0, 120)
-            : event.type === "mcp"
-              ? `event-${sequence + 1}`
-              : undefined,
+            : undefined,
+        requestId:
+          typeof event.requestId === "string" ||
+          Number.isFinite(event.requestId)
+            ? event.requestId
+            : null,
+        sessionId:
+          typeof event.sessionId === "string"
+            ? event.sessionId.slice(0, 512)
+            : undefined,
+        traceId:
+          typeof event.traceId === "string" &&
+          /^[\da-f]{32}$/i.test(event.traceId)
+            ? event.traceId.toLowerCase()
+            : undefined,
+        spanId:
+          typeof event.spanId === "string" &&
+          /^[\da-f]{16}$/i.test(event.spanId)
+            ? event.spanId.toLowerCase()
+            : undefined,
         workspace: workspaceForPath(event.workspacePath, await getWorkspaces()),
       };
       publish(normalized);

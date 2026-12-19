@@ -1,38 +1,69 @@
+import {
+  TraceGroupStore,
+  getOrCreateSpan,
+  applySpanEvent,
+  applyTraceEvent,
+  isMainCommandEvent,
+  traceCounts,
+  isMainOperationFailed,
+  isTraceActive,
+} from "./request-groups.js";
+
 const mcp = document.querySelector("#mcp-log");
 const liveConsole = document.querySelector("#live-console");
-const workspaceList = document.querySelector("#workspace-list");
-const mcpRows = new Map();
-const pendingOutputs = new Map();
+const spanList = document.querySelector("#span-list");
+const errorList = document.querySelector("#error-list");
+const sessionList = document.querySelector("#session-list");
+
+const panelToggleQuery = window.matchMedia("(max-width: 650px)");
+const panelToggles = [...document.querySelectorAll(".panel-toggle")];
+for (const toggle of panelToggles) {
+  toggle.addEventListener("click", () => {
+    if (!panelToggleQuery.matches) return;
+    const expanded = toggle.getAttribute("aria-expanded") === "true";
+    toggle.setAttribute("aria-expanded", String(!expanded));
+    toggle.closest(".panel").classList.toggle("collapsed", expanded);
+  });
+}
+panelToggleQuery.addEventListener("change", ({ matches }) => {
+  if (matches) return;
+  for (const toggle of panelToggles) {
+    toggle.setAttribute("aria-expanded", "true");
+    toggle.closest(".panel").classList.remove("collapsed");
+  }
+});
+
+const traceGroups = new TraceGroupStore();
+const errorRows = new Map();
+let traceActiveWindowMs = 10_000;
+
+const sessionIds = new Set();
+let selectedSession = "";
+let selectedTraceId = "";
+const consoleQueue = [];
+let consoleDraining = false;
 const mcpEventRows = new Set();
-const workspaceFilters = new Map();
-const workspaceLedTimers = new Map();
+const sessionLedTimers = new Map();
+const sessionNumbers = new Map();
 const liveLines = [];
 const maxLiveLines = 8;
-let workspacesLoaded = false;
-let workspaceSignature = "";
-const severityOf = (event) => {
-  const value =
-    `${event.status || ""} ${event.stream || ""} ${event.message || ""}`.toLowerCase();
-  if (
-    event.status === "failed" ||
-    event.stream === "stderr" ||
-    /\b(error|fatal|critical|denied|unavailable)\b/.test(value)
-  )
-    return "critical";
-  if (
-    /\b(warn|warning|retry|reconnect|degraded|maintenance|throttl|timeout)\b/.test(
-      value,
-    )
-  )
-    return "warning";
-  return "normal";
-};
+
 const pad = (value) => String(value).padStart(2, "0");
 const timeOf = (value) => {
   const date = new Date(value);
   return Number.isNaN(date.getTime())
     ? "--:--:--"
     : `${pad(date.getHours())}:${pad(date.getMinutes())}:${pad(date.getSeconds())}`;
+};
+const timestampOf = (value) => {
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return "Unknown timestamp";
+  const datePart = date.toLocaleDateString("ja-JP", {
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  });
+  return `${datePart} ${timeOf(value)}.${String(date.getMilliseconds()).padStart(3, "0")}`;
 };
 const formatBytes = (bytes) => {
   if (!Number.isFinite(bytes)) return "--";
@@ -52,51 +83,32 @@ const formatUptime = (seconds) => {
   const minutes = Math.floor((seconds % 3600) / 60);
   return days ? `${days}d ${hours}h` : `${hours}h ${minutes}m`;
 };
-const workspaceAncestors = (workspace) => {
-  if (!workspace) return [];
-  const parts = workspace.split("/");
-  return parts.map((_, index) => parts.slice(0, index + 1).join("/"));
-};
-const isWorkspaceEnabled = (workspace) =>
-  !workspacesLoaded ||
-  (workspace
-    ? workspaceAncestors(workspace).every(
-        (id) => workspaceFilters.get(id) !== false,
-      )
-    : workspaceFilters.get("__unscoped__") !== false);
-const syncWorkspaceButtons = () => {
-  for (const button of workspaceList.querySelectorAll(
-    ".workspace-chip[data-workspace]",
-  )) {
-    const id = button.dataset.workspace;
-    const enabled =
-      id === "__unscoped__"
-        ? workspaceFilters.get(id) !== false
-        : isWorkspaceEnabled(id);
-    button.setAttribute("aria-pressed", String(enabled));
-    button.classList.toggle("off", !enabled);
+const syncSessionButtons = () => {
+  for (const button of sessionList.querySelectorAll(".session-chip")) {
+    const selected = button.dataset.session === selectedSession;
+    button.classList.toggle("selected", selected);
+    button.setAttribute("aria-pressed", String(selected));
   }
 };
-const flashWorkspace = (workspace) => {
-  for (const id of workspaceAncestors(workspace)) {
-    const led = workspaceList.querySelector(
-      `[data-workspace="${CSS.escape(id)}"] .workspace-led`,
-    );
-    if (!led) continue;
-    led.classList.remove("lit");
-    void led.offsetWidth;
-    led.classList.add("lit");
-    clearTimeout(workspaceLedTimers.get(id));
-    workspaceLedTimers.set(
-      id,
-      setTimeout(() => led.classList.remove("lit"), 750),
-    );
-  }
+const flashSession = (sessionId) => {
+  if (!sessionId) return;
+  const led = sessionList.querySelector(
+    `[data-session="${CSS.escape(sessionId)}"] .session-led`,
+  );
+  if (!led) return;
+  led.classList.remove("lit");
+  void led.offsetWidth;
+  led.classList.add("lit");
+  clearTimeout(sessionLedTimers.get(sessionId));
+  sessionLedTimers.set(
+    sessionId,
+    setTimeout(() => led.classList.remove("lit"), 750),
+  );
 };
 const renderLiveConsole = () => {
   liveConsole.replaceChildren();
-  const visibleLines = liveLines.filter((line) =>
-    isWorkspaceEnabled(line.workspace),
+  const visibleLines = liveLines.filter(
+    (line) => !selectedSession || line.sessionId === selectedSession,
   );
   if (!visibleLines.length) {
     const empty = document.createElement("p");
@@ -113,11 +125,15 @@ const renderLiveConsole = () => {
   }
 };
 const refreshVisibleEvents = () => {
-  for (const [callId, row] of mcpRows) {
-    row.hidden = !isWorkspaceEnabled(row.dataset.workspace || null);
+  for (const row of mcpEventRows) {
+    row.hidden = selectedSession && row.dataset.sessionId !== selectedSession;
+  }
+  for (const row of errorRows.values()) {
+    row.hidden = selectedSession && row.dataset.sessionId !== selectedSession;
   }
   renderLiveConsole();
-  if (![...mcpRows.values()].some((row) => !row.hidden)) {
+  renderSpanList();
+  if (![...mcpEventRows].some((row) => !row.hidden)) {
     if (!mcp.querySelector(".empty-events")) {
       const empty = document.createElement("p");
       empty.className = "muted empty-events";
@@ -128,192 +144,474 @@ const refreshVisibleEvents = () => {
     mcp.querySelector(".empty-events")?.remove();
   }
 };
-const renderWorkspaces = (workspaces) => {
-  const signature = JSON.stringify(
-    workspaces.map(({ id, label, kind }) => ({ id, label, kind })),
-  );
-  if (signature === workspaceSignature) return;
-  workspaceSignature = signature;
-  workspaceList.replaceChildren();
-  for (const workspace of workspaces) {
-    workspaceFilters.set(
-      workspace.id,
-      workspaceFilters.get(workspace.id) ?? true,
-    );
-    const button = document.createElement("button");
-    button.type = "button";
-    button.className = `workspace-chip${workspace.kind === "project" ? " project-chip" : ""}`;
-    button.dataset.workspace = workspace.id;
-    button.title =
-      workspace.kind === "workspace"
-        ? `${workspace.project} / ${workspace.label}`
-        : workspace.label;
-    const led = document.createElement("i");
-    led.className = "workspace-led";
-    led.setAttribute("aria-hidden", "true");
-    const label = document.createElement("span");
-    label.className = "workspace-name";
-    label.textContent =
-      workspace.kind === "workspace" ? `↳ ${workspace.label}` : workspace.label;
-    button.append(led, label);
-    button.addEventListener("click", () => {
-      workspaceFilters.set(workspace.id, !workspaceFilters.get(workspace.id));
-      syncWorkspaceButtons();
-      refreshVisibleEvents();
-    });
-    workspaceList.append(button);
-  }
-  workspaceFilters.set(
-    "__unscoped__",
-    workspaceFilters.get("__unscoped__") ?? true,
-  );
-  const unscoped = document.createElement("button");
-  unscoped.type = "button";
-  unscoped.className = "workspace-chip unscoped-chip";
-  unscoped.dataset.workspace = "__unscoped__";
-  unscoped.title = "Events without a workspace path";
-  const led = document.createElement("i");
-  led.className = "workspace-led";
-  led.setAttribute("aria-hidden", "true");
-  const label = document.createElement("span");
-  label.className = "workspace-name";
-  label.textContent = "UNSCOPED";
-  unscoped.append(led, label);
-  unscoped.addEventListener("click", () => {
-    workspaceFilters.set("__unscoped__", !workspaceFilters.get("__unscoped__"));
-    syncWorkspaceButtons();
-    refreshVisibleEvents();
-  });
-  workspaceList.append(unscoped);
-  workspacesLoaded = true;
-  syncWorkspaceButtons();
-  refreshVisibleEvents();
-};
-const refreshWorkspaces = async () => {
-  try {
-    const response = await fetch("/api/workspaces", { cache: "no-store" });
-    if (!response.ok) throw new Error(`HTTP ${response.status}`);
-    const result = await response.json();
-    renderWorkspaces(result.workspaces || []);
-  } catch {
-    workspaceSignature = "";
-    if (!workspaceList.querySelector(".workspace-chip")) {
-      workspaceList.textContent = "WORKSPACE LIST UNAVAILABLE";
-    }
-  }
-};
-const updateRowOutput = (row, event) => {
-  if (event.stream !== "stdout") return;
+const appendDetailEvent = (row, event) => {
   const output = row.querySelector(".event-output");
-  if (output.querySelector(".muted")) output.replaceChildren();
-  const block = document.createElement("pre");
-  block.className = "stdout-block";
-  block.textContent = event.message || "(empty stdout)";
-  output.append(block);
-  while (output.children.length > 12) output.firstElementChild.remove();
+  output.querySelector(".muted")?.remove();
+  const entry = document.createElement("div");
+  entry.className = "event-detail-entry";
+  const meta = document.createElement("div");
+  meta.className = "event-detail-meta";
+  const timestamp = document.createElement("time");
+  timestamp.dateTime = event.timestamp || "";
+  timestamp.textContent = timestampOf(event.timestamp);
+  const description = document.createElement("span");
+  description.textContent = [
+    event.source || "gateway",
+    event.status || event.stream || event.type || "event",
+  ]
+    .filter(Boolean)
+    .join(" · ")
+    .toUpperCase();
+  meta.append(timestamp, description);
+  const message = document.createElement("pre");
+  message.className = "stdout-block";
+  const parts = [];
+  if (event.command) parts.push(`$ ${event.command}`);
+  if (event.message) parts.push(event.message);
+  message.textContent = parts.join("\n") || "No additional details.";
+  entry.append(meta, message);
+  output.append(entry);
+  while (output.children.length > 100) output.firstElementChild.remove();
 };
-const appendLiveConsole = (event) => {
-  const workspace = event.workspace || null;
-  if (event.command)
-    liveLines.push({ kind: "command", text: `$ ${event.command}`, workspace });
-  for (const line of String(event.message || "").split(/\r?\n/)) {
-    if (line.length || event.message) {
-      liveLines.push({
-        kind: event.stream === "stderr" ? "stderr" : "response",
-        text: line,
-        workspace,
-      });
+const renderSpanList = () => {
+  spanList.replaceChildren();
+  const trace = traceGroups.get(selectedTraceId);
+  if (!trace || trace.row.hidden) {
+    const empty = document.createElement("p");
+    empty.className = "muted";
+    empty.textContent = "Select a Trace ID to inspect its spans.";
+    spanList.append(empty);
+    return;
+  }
+  const spans = [...trace.spans.values()].sort((a, b) => {
+    const aTime = Date.parse(a.startedEvent?.timestamp) || 0;
+    const bTime = Date.parse(b.startedEvent?.timestamp) || 0;
+    return bTime - aTime;
+  });
+  if (!spans.length) {
+    const empty = document.createElement("p");
+    empty.className = "muted";
+    empty.textContent = "No span events for this Trace ID yet.";
+    spanList.append(empty);
+    return;
+  }
+  for (const span of spans) spanList.append(span.row);
+};
+const updateTraceSummary = (trace) => {
+  const latestEvent = trace.latestEvent;
+  if (!latestEvent) return;
+  trace.row.dataset.sessionId = latestEvent.sessionId || "";
+  const operation = trace.mainOperation;
+  const response = operation?.responseEvent;
+  const status = response?.status || (operation ? "started" : "waiting");
+  const title = operation?.command || "Waiting for command…";
+  const startTime = timeOf(trace.startedEvent?.timestamp);
+  const endTime = response ? timeOf(response.timestamp) : "";
+  trace.timeRange.textContent = endTime
+    ? `${startTime} → ${endTime}`
+    : startTime;
+  trace.state.textContent = status.toUpperCase();
+  trace.title.textContent = title;
+  trace.title.title = title;
+  trace.traceIdLabel.textContent = trace.traceId;
+  const counts = traceCounts(trace);
+  trace.counts.total.textContent = `▣ ${counts.total}`;
+  trace.counts.succeeded.textContent = `✓ ${counts.succeeded}`;
+  trace.counts.failed.textContent = `× ${counts.failed}`;
+  trace.counts.communication.textContent = `⚠ ${counts.communicationErrors}`;
+  trace.counts.total.setAttribute(
+    "aria-label",
+    `Command executions: ${counts.total}`,
+  );
+  trace.counts.succeeded.setAttribute(
+    "aria-label",
+    `Successful commands: ${counts.succeeded}`,
+  );
+  trace.counts.failed.setAttribute(
+    "aria-label",
+    `Failed commands: ${counts.failed}`,
+  );
+  trace.counts.communication.setAttribute(
+    "aria-label",
+    `Communication errors: ${counts.communicationErrors}`,
+  );
+  trace.counts.failed.classList.toggle("has-count", counts.failed > 0);
+  trace.counts.communication.classList.toggle(
+    "has-count",
+    counts.communicationErrors > 0,
+  );
+  const active = isTraceActive(trace, Date.now(), traceActiveWindowMs);
+  const running = Boolean(
+    trace.mainOperation && !trace.mainOperation.responseEvent,
+  );
+  trace.row.classList.toggle("inactive", !active);
+  trace.row.classList.toggle("active", active);
+  trace.row.classList.toggle("running", running);
+  trace.row.classList.toggle(
+    "succeeded",
+    Boolean(trace.mainOperation?.responseEvent?.status === "completed"),
+  );
+  trace.row.classList.toggle("failed", isMainOperationFailed(trace));
+  const selected = selectedTraceId === trace.traceId;
+  trace.row.classList.toggle("selected", selected);
+  trace.trigger.setAttribute("aria-pressed", String(selected));
+  trace.row.hidden =
+    selectedSession && trace.row.dataset.sessionId !== selectedSession;
+};
+const renderErrors = (trace) => {
+  for (const [key, error] of trace.errors) {
+    const rowKey = `${trace.traceId}:${key}`;
+    let row = errorRows.get(rowKey);
+    if (!row) {
+      row = document.createElement("article");
+      row.className = "error-row";
+      const heading = document.createElement("div");
+      heading.className = "error-heading";
+      const title = document.createElement("strong");
+      const timestamp = document.createElement("time");
+      heading.append(title, timestamp);
+      const detail = document.createElement("div");
+      detail.className = "error-detail";
+      const traceId = document.createElement("div");
+      traceId.className = "error-trace-id";
+      row.append(heading, detail, traceId);
+      row._parts = { title, timestamp, detail, traceId };
+      row.dataset.traceId = trace.traceId;
+      row.dataset.errorKey = key;
+      errorRows.set(rowKey, row);
+      errorList.prepend(row);
+    }
+    const { title, timestamp, detail, traceId } = row._parts;
+    const label =
+      error.errorKind === "communication"
+        ? `COMMUNICATION · ${error.tool || error.method || "transport"}`
+        : `COMMAND · ${error.command || error.tool || "unknown"}`;
+    title.textContent = label;
+    timestamp.textContent = timeOf(error.timestamp);
+    timestamp.dateTime = error.timestamp || "";
+    detail.textContent = error.message || `${label} failed`;
+    traceId.textContent = trace.traceId;
+    row.dataset.sessionId =
+      error.sessionId || trace.latestEvent?.sessionId || "";
+    row.title = `${label} · ${error.message || ""}`;
+    row.classList.toggle(
+      "communication-error",
+      error.errorKind === "communication",
+    );
+    row.hidden = selectedSession && row.dataset.sessionId !== selectedSession;
+  }
+  for (const [rowKey, row] of errorRows) {
+    if (
+      row.dataset.traceId === trace.traceId &&
+      !trace.errors.has(row.dataset.errorKey)
+    ) {
+      errorRows.delete(rowKey);
+      row.remove();
     }
   }
-  if (liveLines.length > maxLiveLines)
-    liveLines.splice(0, liveLines.length - maxLiveLines);
-  renderLiveConsole();
-};
-const appendShell = (event) => {
-  const rows = mcpRows.get(event.callId);
-  if (rows?.size) {
-    for (const row of rows) updateRowOutput(row, event);
-  } else if (event.stream === "stdout" && event.callId) {
-    const pending = pendingOutputs.get(event.callId) || [];
-    pending.push(event);
-    if (pending.length > 12) pending.shift();
-    pendingOutputs.set(event.callId, pending);
-    while (pendingOutputs.size > 100)
-      pendingOutputs.delete(pendingOutputs.keys().next().value);
+  while (errorRows.size > 100) {
+    const oldest = errorList.lastElementChild;
+    if (!oldest) break;
+    const key = [...errorRows].find(([, row]) => row === oldest)?.[0];
+    if (!key) break;
+    traceGroups
+      .get(oldest.dataset.traceId)
+      ?.errors.delete(oldest.dataset.errorKey);
+    errorRows.delete(key);
+    oldest.remove();
   }
-  appendLiveConsole(event);
+  if (!errorRows.size) {
+    if (!errorList.querySelector(".muted")) {
+      const empty = document.createElement("p");
+      empty.className = "muted";
+      empty.textContent = "No errors observed.";
+      errorList.append(empty);
+    }
+  } else {
+    errorList.querySelector(".muted")?.remove();
+  }
 };
-const appendMcp = (event) => {
+const getTraceGroup = (event) => {
+  const group = traceGroups.getOrCreate(event.traceId, () => {
+    const row = document.createElement("article");
+    row.className = "event-row";
+    const trigger = document.createElement("button");
+    trigger.type = "button";
+    trigger.className = "event";
+    trigger.setAttribute("aria-pressed", "false");
+    const indicator = document.createElement("span");
+    indicator.className = "activity-indicator";
+    indicator.setAttribute("aria-hidden", "true");
+    const summary = document.createElement("div");
+    summary.className = "event-summary";
+    const timeRange = document.createElement("span");
+    timeRange.className = "event-time-range";
+    const state = document.createElement("span");
+    state.className = "event-state";
+    const title = document.createElement("strong");
+    title.className = "event-title";
+    summary.append(timeRange, state, title);
+    const metadata = document.createElement("div");
+    metadata.className = "event-metadata";
+    const traceIdLabel = document.createElement("div");
+    traceIdLabel.className = "event-trace-id";
+    const counts = {};
+    const countStrip = document.createElement("div");
+    countStrip.className = "event-counts";
+    for (const name of ["total", "succeeded", "failed", "communication"]) {
+      const item = document.createElement("span");
+      item.className = `event-count ${name}`;
+      counts[name] = item;
+      item.title = {
+        total: "Command executions",
+        succeeded: "Successful commands",
+        failed: "Failed commands",
+        communication: "Communication errors",
+      }[name];
+      countStrip.append(item);
+    }
+    metadata.append(traceIdLabel, countStrip);
+    trigger.append(indicator, summary, metadata);
+    const created = {
+      key: event.traceId.toLowerCase(),
+      traceId: event.traceId.toLowerCase(),
+      row,
+      trigger,
+      timeRange,
+      title,
+      state,
+      traceIdLabel,
+      counts,
+      spans: new Map(),
+      latestEvent: null,
+      startedEvent: null,
+      mainOperation: null,
+      operations: new Map(),
+    };
+    trigger.addEventListener("click", () => {
+      selectedTraceId = created.traceId;
+      for (const item of traceGroups.values()) updateTraceSummary(item);
+      renderSpanList();
+    });
+    row.append(trigger);
+    mcpEventRows.add(row);
+    mcp.querySelector(":scope > .muted")?.remove();
+    mcp.prepend(row);
+    return created;
+  });
+  if (!group.row.isConnected) {
+    mcpEventRows.add(group.row);
+    mcp.querySelector(":scope > .muted")?.remove();
+    mcp.prepend(group.row);
+  }
+  return group;
+};
+const getSpanGroup = (trace, event) => {
+  const existing = trace.spans.get(event.spanId.toLowerCase());
+  if (existing) return existing;
   const row = document.createElement("article");
-  row.className = `event-row severity-${severityOf(event)}`;
-  row.dataset.workspace = event.workspace || "";
+  row.className = "span-row";
   const trigger = document.createElement("button");
   trigger.type = "button";
-  trigger.className = "event";
+  trigger.className = "span";
   trigger.setAttribute("aria-expanded", "false");
-  const meta = document.createElement("div");
-  meta.className = "meta";
-  const stamp = document.createElement("span");
-  stamp.className = "event-time";
-  stamp.textContent = timeOf(event.timestamp);
-  const source = document.createElement("span");
-  source.className = "event-source";
-  source.textContent = event.source || "gateway";
-  meta.append(stamp, source);
-  const title = document.createElement("strong");
-  title.className = "event-title";
-  title.textContent = event.tool || event.method || "MCP";
+  const indicator = document.createElement("span");
+  indicator.className = "activity-indicator";
+  indicator.setAttribute("aria-hidden", "true");
+  const heading = document.createElement("div");
+  heading.className = "span-heading";
+  const id = document.createElement("strong");
+  id.className = "span-command";
+  id.textContent = event.command || event.tool || event.method || "MCP request";
+  id.title = event.command || event.tool || event.method || event.spanId;
   const state = document.createElement("span");
-  state.className = "event-state";
-  state.textContent = (event.status || "observed").toUpperCase();
-  if (Number.isFinite(event.durationMs))
-    state.textContent += ` · ${event.durationMs} ms`;
+  state.className = "span-state";
+  heading.append(id, state);
+  const meta = document.createElement("div");
+  meta.className = "span-meta";
+  trigger.append(indicator, heading, meta);
   const output = document.createElement("div");
   output.className = "event-output";
-  const detail = document.createElement("pre");
-  detail.className = "stdout-block";
-  detail.textContent = event.message || "No additional details.";
-  output.append(detail);
-  trigger.append(meta, title, state);
   trigger.addEventListener("click", () => {
     const expanded = row.classList.toggle("expanded");
     trigger.setAttribute("aria-expanded", String(expanded));
   });
   row.append(trigger, output);
-  mcpEventRows.add(row);
-  if (event.callId) {
-    const rows = mcpRows.get(event.callId) || new Set();
-    rows.add(row);
-    mcpRows.set(event.callId, rows);
-    for (const pending of pendingOutputs.get(event.callId) || [])
-      updateRowOutput(row, pending);
-    pendingOutputs.delete(event.callId);
+  return getOrCreateSpan(trace, event.spanId, () => ({
+    row,
+    trigger,
+    state,
+    meta,
+    command: event.command || "",
+  }));
+};
+const updateSpanSummary = (span, event) => {
+  applySpanEvent(span, event);
+  const latestEvent = span.latestEvent;
+  if (typeof event.command === "string" && event.command.trim()) {
+    span.command = event.command.trim();
   }
-  mcp.querySelector(":scope > .muted")?.remove();
-  mcp.prepend(row);
-  row.hidden = !isWorkspaceEnabled(event.workspace || null);
+  const command =
+    span.command || latestEvent.tool || latestEvent.method || span.spanId;
+  const statusEvent = span.statusEvent || latestEvent;
+  span.row.classList.remove(
+    "severity-normal",
+    "severity-warning",
+    "severity-critical",
+  );
+  span.row.classList.add(`severity-${span.severity}`);
+  const status = span.statusEvent?.status;
+  span.row.classList.toggle(
+    "running",
+    status !== "completed" && status !== "failed",
+  );
+  span.row.classList.toggle("succeeded", status === "completed");
+  span.row.classList.toggle("failed", status === "failed");
+  span.state.textContent = (
+    statusEvent.status ||
+    statusEvent.stream ||
+    "observed"
+  ).toUpperCase();
+  if (Number.isFinite(statusEvent.durationMs))
+    span.state.textContent += ` · ${statusEvent.durationMs} ms`;
+  const commandLabel = span.row.querySelector(".span-command");
+  commandLabel.textContent = command;
+  commandLabel.title = command;
+  span.trigger.setAttribute(
+    "aria-label",
+    `${command}: ${span.state.textContent}`,
+  );
+  span.meta.textContent = `${timeOf(latestEvent.timestamp)} · ${span.spanId}`;
+};
+const drainConsoleQueue = async () => {
+  if (consoleDraining) return;
+  consoleDraining = true;
+  while (consoleQueue.length) {
+    const line = consoleQueue.shift();
+    liveLines.push(line);
+    if (liveLines.length > maxLiveLines)
+      liveLines.splice(0, liveLines.length - maxLiveLines);
+    renderLiveConsole();
+    liveConsole.scrollTop = liveConsole.scrollHeight;
+    if (consoleQueue.length)
+      await new Promise((resolve) => setTimeout(resolve, 100));
+  }
+  consoleDraining = false;
+};
+const appendLiveConsole = (event) => {
+  if (!event.traceId || !event.spanId || !event.command) return;
+  const common = {
+    sessionId: event.sessionId || "",
+  };
+  consoleQueue.push({ ...common, kind: "command", text: `$ ${event.command}` });
+  const lines = String(event.message || "")
+    .replace(/\r/g, "")
+    .split("\n");
+  for (const line of lines) {
+    if (line.length || event.message)
+      consoleQueue.push({
+        ...common,
+        kind: event.stream === "stderr" ? "stderr" : "response",
+        text: line,
+      });
+  }
+  void drainConsoleQueue();
+};
+const appendTraceEvent = (event) => {
+  if (!event.traceId) return;
+  const trace = getTraceGroup(event);
+  if (!trace) return;
+  applyTraceEvent(trace, event);
+  if (
+    isMainCommandEvent(event) &&
+    event.spanId &&
+    /^[\da-f]{16}$/i.test(event.spanId)
+  ) {
+    const span = getSpanGroup(trace, event);
+    appendDetailEvent(span.row, event);
+    updateSpanSummary(span, event);
+  }
+  renderErrors(trace);
+  updateTraceSummary(trace);
+  mcp.prepend(trace.row);
+  if (selectedTraceId === trace.traceId) renderSpanList();
+  trimEventGroups();
+  if (!trace.row.hidden) mcp.querySelector(".empty-events")?.remove();
+};
+const appendShell = (event) => {
+  if (event.traceId && event.spanId && event.command) appendLiveConsole(event);
+  appendTraceEvent(event);
+};
+const appendMcp = (event) => appendTraceEvent(event);
+const updateSessionFilter = (sessionId) => {
+  if (!sessionId || sessionIds.has(sessionId)) return;
+  sessionIds.add(sessionId);
+  const number = sessionNumbers.size + 1;
+  sessionNumbers.set(sessionId, number);
+  const button = document.createElement("button");
+  button.type = "button";
+  button.className = "session-chip";
+  button.dataset.session = sessionId;
+  button.title = sessionId;
+  const led = document.createElement("i");
+  led.className = "session-led";
+  led.setAttribute("aria-hidden", "true");
+  const label = document.createElement("span");
+  label.className = "session-name";
+  label.textContent = `S${String(number).padStart(2, "0")} · ${sessionId.slice(0, 10)}`;
+  button.append(led, label);
+  button.addEventListener("click", () => {
+    selectedSession = sessionId;
+    syncSessionButtons();
+    refreshVisibleEvents();
+  });
+  sessionList.append(button);
+  syncSessionButtons();
+};
+sessionList.addEventListener("click", (event) => {
+  const button = event.target.closest(".session-chip");
+  if (!button || !sessionList.contains(button) || button.dataset.session)
+    return;
+  selectedSession = "";
+  syncSessionButtons();
+  refreshVisibleEvents();
+});
+const trimEventGroups = () => {
   while (mcpEventRows.size > 100) {
-    const oldest = mcp.lastElementChild;
-    if (!oldest || oldest === row) break;
+    const oldest = [...mcp.children]
+      .reverse()
+      .find((child) => child.classList.contains("event-row"));
+    if (!oldest) break;
     mcpEventRows.delete(oldest);
-    const callId = [...mcpRows].find(([, rows]) => rows.has(oldest))?.[0];
-    if (callId) {
-      const rows = mcpRows.get(callId);
-      rows.delete(oldest);
-      if (!rows.size) mcpRows.delete(callId);
-    }
     oldest.remove();
   }
-  if (!row.hidden) mcp.querySelector(".empty-events")?.remove();
 };
 const receive = (event) => {
+  updateSessionFilter(event.sessionId);
   if (event.type === "mcp") {
-    flashWorkspace(event.workspace);
+    flashSession(event.sessionId);
     appendMcp(event);
   } else if (event.type === "shell") {
-    flashWorkspace(event.workspace);
+    flashSession(event.sessionId);
     appendShell(event);
   }
+};
+const loadConfig = async () => {
+  try {
+    const response = await fetch("/api/config", { cache: "no-store" });
+    if (!response.ok) return;
+    const config = await response.json();
+    if (
+      Number.isFinite(config.traceActiveWindowSeconds) &&
+      config.traceActiveWindowSeconds > 0
+    )
+      traceActiveWindowMs = config.traceActiveWindowSeconds * 1000;
+  } catch {
+    // Keep the documented 10-second fallback when runtime config is unavailable.
+  }
+};
+const refreshTraceActivity = () => {
+  for (const trace of traceGroups.values()) updateTraceSummary(trace);
 };
 const connect = () => {
   const stream = new EventSource("/api/events");
@@ -432,8 +730,8 @@ setInterval(() => {
 }, 250);
 setInterval(refreshStatus, 2000);
 setInterval(refreshSandbox, 3000);
+setInterval(refreshTraceActivity, 1000);
+loadConfig();
 refreshStatus();
 refreshSandbox();
-refreshWorkspaces();
-setInterval(refreshWorkspaces, 15000);
 connect();
