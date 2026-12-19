@@ -1256,3 +1256,58 @@ footer b {
     transition: none;
   }
 }
+
+/* Keep the mobile dashboard fitted to the viewport after compacting its header. */
+@media (max-width: 650px) {
+  .console {
+    height: 100vh;
+    height: 100dvh;
+    min-height: 0;
+    overflow: hidden;
+  }
+  .topbar {
+    flex: 0 0 auto;
+  }
+  .panels {
+    display: flex;
+    flex: 1 1 0;
+    flex-direction: column;
+    min-height: 0;
+    overflow: hidden;
+    gap: 7px;
+    padding: 0;
+  }
+  .activity-panel,
+  .span-panel,
+  .console-panel,
+  .system-panel {
+    flex: 1 1 0;
+    min-height: 0;
+    height: auto;
+  }
+  .panel:not(.collapsed) {
+    flex: 1 1 0;
+    min-height: 0;
+  }
+  .panel.collapsed {
+    flex: 0 0 34px;
+    min-height: 34px;
+    height: 34px;
+  }
+  .panel:not(.collapsed) .panel-content,
+  .activity-panel:not(.collapsed) .panel-content,
+  .span-panel:not(.collapsed) .panel-content,
+  .console-panel:not(.collapsed) .panel-content,
+  .system-panel:not(.collapsed) .panel-content {
+    flex: 1 1 0;
+    min-height: 0;
+    max-height: none;
+  }
+  .system-content {
+    min-height: 0;
+    overflow: auto;
+  }
+  footer {
+    flex: 0 0 auto;
+  }
+}
