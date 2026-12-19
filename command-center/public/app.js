@@ -300,6 +300,15 @@ const renderErrors = (trace) => {
     );
     row.hidden = selectedSession && row.dataset.sessionId !== selectedSession;
   }
+  for (const [rowKey, row] of errorRows) {
+    if (
+      row.dataset.traceId === trace.traceId &&
+      !trace.errors.has(row.dataset.errorKey)
+    ) {
+      errorRows.delete(rowKey);
+      row.remove();
+    }
+  }
   while (errorRows.size > 100) {
     const oldest = errorList.lastElementChild;
     if (!oldest) break;
