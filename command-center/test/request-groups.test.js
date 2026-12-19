@@ -6,6 +6,7 @@ import {
   applyTraceEvent,
   getOrCreateSpan,
   traceCounts,
+  isMainOperationFailed,
   isMainCommandEvent,
   isTraceActive,
 } from "../public/request-groups.js";
@@ -428,4 +429,20 @@ test("an upstream transport failure terminates its matching command by Span ID",
     failed: 1,
     communicationErrors: 1,
   });
+});
+
+test("Trace failure styling follows only the latest main command result", () => {
+  const group = { mainOperation: null };
+  assert.equal(isMainOperationFailed(group), false);
+
+  group.mainOperation = {
+    responseEvent: { status: "started" },
+  };
+  assert.equal(isMainOperationFailed(group), false);
+
+  group.mainOperation.responseEvent = { status: "completed" };
+  assert.equal(isMainOperationFailed(group), false);
+
+  group.mainOperation.responseEvent = { status: "failed" };
+  assert.equal(isMainOperationFailed(group), true);
 });

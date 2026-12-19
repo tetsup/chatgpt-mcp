@@ -787,7 +787,7 @@ footer b {
   color: var(--text);
   text-align: left;
   font: inherit;
-  font-size: 10px;
+  font-size: 9.5px;
   line-height: 1.4;
   cursor: pointer;
 }
@@ -814,7 +814,7 @@ footer b {
 }
 .event-time-range {
   color: var(--muted);
-  font-size: 9px;
+  font-size: 8.5px;
   white-space: nowrap;
   font-variant-numeric: tabular-nums;
 }
@@ -823,20 +823,20 @@ footer b {
   min-width: 0;
   overflow: hidden;
   color: var(--cyan);
-  font-size: 10px;
+  font-size: 9.5px;
   font-weight: 500;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 .event-row .event-state {
   color: var(--muted);
-  font-size: 8px;
+  font-size: 8.5px;
   white-space: nowrap;
 }
 .event-trace-id {
   margin-top: 1px;
   color: var(--muted);
-  font-size: 8px;
+  font-size: 8.5px;
   line-height: 1.2;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -848,7 +848,6 @@ footer b {
   color: var(--amber);
 }
 .event-row.failed .event strong,
-.event-row.severity-critical .event strong,
 .span-row.severity-critical .span-heading strong {
   color: var(--red);
 }
@@ -864,6 +863,7 @@ footer b {
   color: var(--text);
   text-align: left;
   font: inherit;
+  font-size: 9.5px;
   line-height: 1.4;
   cursor: pointer;
 }
@@ -882,7 +882,7 @@ footer b {
   flex: 1 1 auto;
   min-width: 0;
   color: var(--cyan);
-  font-size: 10px;
+  font-size: 9.5px;
   font-weight: 500;
   overflow-wrap: anywhere;
 }
@@ -890,14 +890,14 @@ footer b {
   flex: 0 0 auto;
   max-width: 45%;
   color: var(--muted);
-  font-size: 9px;
+  font-size: 8.5px;
   text-align: right;
   overflow-wrap: anywhere;
 }
 .span-meta {
   margin-top: 3px;
   color: var(--muted);
-  font-size: 9px;
+  font-size: 8.5px;
   line-height: 1.4;
   overflow-wrap: anywhere;
 }
@@ -1006,18 +1006,18 @@ footer b {
   min-width: 0;
   overflow-wrap: anywhere;
   color: var(--cyan);
-  font-size: 10px;
+  font-size: 9.5px;
   font-weight: 500;
 }
 .span-state {
   flex: 0 0 auto;
   color: var(--muted);
-  font-size: 9px;
+  font-size: 8.5px;
 }
 .span-meta {
   margin-top: 2px;
   color: var(--muted);
-  font-size: 9px;
+  font-size: 8.5px;
   overflow-wrap: anywhere;
 }
 .span-row.severity-warning .span-heading strong {
@@ -1525,6 +1525,6 @@ footer b {
   }
 }
 
-.event-row.severity-critical.active .event-state {
+.event-row.failed.active .event-state {
   color: var(--red);
 }

@@ -116,6 +116,10 @@ export function applyTraceEvent(group, event) {
     group.mainOperation = operation;
 }
 
+export function isMainOperationFailed(group) {
+  return group.mainOperation?.responseEvent?.status === "failed";
+}
+
 export function traceCounts(group) {
   const operations = [...group.operations.values()];
   return {

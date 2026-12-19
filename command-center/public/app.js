@@ -5,6 +5,7 @@ import {
   applyTraceEvent,
   isMainCommandEvent,
   traceCounts,
+  isMainOperationFailed,
   isTraceActive,
 } from "./request-groups.js";
 
@@ -242,16 +243,7 @@ const updateTraceSummary = (trace) => {
   const active = isTraceActive(trace, Date.now(), traceActiveWindowMs);
   trace.row.classList.toggle("inactive", !active);
   trace.row.classList.toggle("active", active);
-  trace.row.classList.remove(
-    "severity-normal",
-    "severity-warning",
-    "severity-critical",
-  );
-  trace.row.classList.add(
-    counts.failed || counts.communicationErrors
-      ? "severity-critical"
-      : "severity-normal",
-  );
+  trace.row.classList.toggle("failed", isMainOperationFailed(trace));
   const selected = selectedTraceId === trace.traceId;
   trace.row.classList.toggle("selected", selected);
   trace.trigger.setAttribute("aria-pressed", String(selected));
