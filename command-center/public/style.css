@@ -848,7 +848,7 @@ footer b {
   color: var(--amber);
 }
 .event-row.failed .event strong,
-.span-row.severity-critical .span-heading strong {
+.span-row.failed .span-heading strong {
   color: var(--red);
 }
 .span-row .span {
@@ -1023,7 +1023,7 @@ footer b {
 .span-row.severity-warning .span-heading strong {
   color: var(--amber);
 }
-.span-row.severity-critical .span-heading strong {
+.span-row.failed .span-heading strong {
   color: var(--red);
 }
 @media (max-width: 650px) {
