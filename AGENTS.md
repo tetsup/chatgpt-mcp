@@ -19,3 +19,11 @@ Missing or malformed Trace IDs must not be placed in an arbitrary shared group. 
 - Selecting a Trace ID populates panel **02 / Spans** with one item per valid Span ID in that trace. On desktop, panels 01 and 02 are side by side to maximize list height. Each Span ID item owns its status and severity; do not merge status across sibling spans. Label the item with the captured request command, falling back to tool/method and then Span ID; truncate long labels visually and retain the full value as a title. Its detail contains only events associated with that Span ID.
 - Panel **03 / Live Console** accepts command-output events only when Trace ID, Span ID, and command are present. Show the command followed by its returned output, appending output lines at the tail one line every 100 ms. Keep the newest lines at the bottom and follow the tail as it grows.
 - The session filter applies consistently to the Trace list, Span list, and Live Console. There is no workspace filter in the dashboard. Events without Trace ID are intentionally omitted from panel 01; events without a valid Span ID are omitted from panel 02; events without a command-associated Span are omitted from panel 03.
+
+## Responsive panel sizing
+
+- On mobile, panels 01–04 share available vertical space equally while expanded, subject to content-based maximum heights.
+- Panels 01 and 02 should size to the natural height of their current list items; do not reserve a fixed number of rows. If the viewport cannot fit their content, keep the list scrollable within the panel.
+- Panel 03 shows at most eight console text lines. Keep its content bottom-aligned; when the available panel height is insufficient, clip older lines at the top rather than changing the line count or making the tail area independently scrollable.
+- Panel 04 should size to the natural height required by all telemetry elements. If the viewport is too short, its content may scroll within the panel.
+- Avoid a special flex-grow multiplier for panel 03. The equal-share layout and each panel's content-based cap determine the final height.
