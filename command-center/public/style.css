@@ -1414,9 +1414,7 @@ footer b {
 .event-count.communication.has-count {
   color: var(--red);
 }
-.event-row.inactive {
-  opacity: 0.58;
-}
+.event-row.inactive,
 .event-row.active {
   opacity: 1;
 }
@@ -1527,4 +1525,84 @@ footer b {
 
 .event-row.failed.active .event-state {
   color: var(--red);
+}
+
+
+/* Keep Trace and Span rows readable; show execution state at the left edge. */
+.event-row,
+.span-row {
+  position: relative;
+}
+.event-row .event,
+.span-row .span {
+  position: relative;
+  padding-left: 14px;
+}
+.activity-indicator {
+  position: absolute;
+  z-index: 1;
+  top: 50%;
+  left: 4px;
+  width: 3px;
+  height: 15px;
+  border-radius: 2px;
+  background: #38505c;
+  transform: translateY(-50%);
+}
+.event-row.running .activity-indicator,
+.span-row.running .activity-indicator {
+  background: var(--green);
+  box-shadow: 0 0 6px #80f0a488;
+  animation: activity-pulse 1s ease-in-out infinite;
+}
+.event-row.succeeded .activity-indicator,
+.span-row.succeeded .activity-indicator {
+  background: var(--green);
+  box-shadow: 0 0 5px #80f0a466;
+}
+.event-row.failed .activity-indicator,
+.span-row.failed .activity-indicator {
+  background: var(--red);
+  box-shadow: 0 0 5px #f0787888;
+}
+@keyframes activity-pulse {
+  0%,
+  100% {
+    opacity: 0.45;
+    box-shadow: 0 0 2px #80f0a466;
+  }
+  50% {
+    opacity: 1;
+    box-shadow: 0 0 9px #80f0a4;
+  }
+}
+
+/* Increase the Trace and Span typography by 0.5px without changing other panels. */
+.event-row .event,
+.event-row .event strong,
+.span-row .span,
+.span-heading strong {
+  font-size: 10px;
+}
+.event-time-range,
+.event-row .event-state,
+.span-state,
+.span-meta {
+  font-size: 9px;
+}
+.event-trace-id,
+.event-counts {
+  font-size: 8.5px;
+}
+@media (max-width: 650px) {
+  .event-counts {
+    font-size: 7.5px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .event-row.running .activity-indicator,
+  .span-row.running .activity-indicator {
+    animation: none;
+    opacity: 1;
+  }
 }

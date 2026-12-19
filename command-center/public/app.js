@@ -241,8 +241,16 @@ const updateTraceSummary = (trace) => {
     counts.communicationErrors > 0,
   );
   const active = isTraceActive(trace, Date.now(), traceActiveWindowMs);
+  const running = Boolean(
+    trace.mainOperation && !trace.mainOperation.responseEvent,
+  );
   trace.row.classList.toggle("inactive", !active);
   trace.row.classList.toggle("active", active);
+  trace.row.classList.toggle("running", running);
+  trace.row.classList.toggle(
+    "succeeded",
+    Boolean(trace.mainOperation?.responseEvent?.status === "completed"),
+  );
   trace.row.classList.toggle("failed", isMainOperationFailed(trace));
   const selected = selectedTraceId === trace.traceId;
   trace.row.classList.toggle("selected", selected);
@@ -331,6 +339,9 @@ const getTraceGroup = (event) => {
     trigger.type = "button";
     trigger.className = "event";
     trigger.setAttribute("aria-pressed", "false");
+    const indicator = document.createElement("span");
+    indicator.className = "activity-indicator";
+    indicator.setAttribute("aria-hidden", "true");
     const summary = document.createElement("div");
     summary.className = "event-summary";
     const timeRange = document.createElement("span");
@@ -360,7 +371,7 @@ const getTraceGroup = (event) => {
       countStrip.append(item);
     }
     metadata.append(traceIdLabel, countStrip);
-    trigger.append(summary, metadata);
+    trigger.append(indicator, summary, metadata);
     const created = {
       key: event.traceId.toLowerCase(),
       traceId: event.traceId.toLowerCase(),
@@ -404,6 +415,9 @@ const getSpanGroup = (trace, event) => {
   trigger.type = "button";
   trigger.className = "span";
   trigger.setAttribute("aria-expanded", "false");
+  const indicator = document.createElement("span");
+  indicator.className = "activity-indicator";
+  indicator.setAttribute("aria-hidden", "true");
   const heading = document.createElement("div");
   heading.className = "span-heading";
   const id = document.createElement("strong");
@@ -415,7 +429,7 @@ const getSpanGroup = (trace, event) => {
   heading.append(id, state);
   const meta = document.createElement("div");
   meta.className = "span-meta";
-  trigger.append(heading, meta);
+  trigger.append(indicator, heading, meta);
   const output = document.createElement("div");
   output.className = "event-output";
   trigger.addEventListener("click", () => {
@@ -446,6 +460,13 @@ const updateSpanSummary = (span, event) => {
     "severity-critical",
   );
   span.row.classList.add(`severity-${span.severity}`);
+  const status = span.statusEvent?.status;
+  span.row.classList.toggle(
+    "running",
+    status !== "completed" && status !== "failed",
+  );
+  span.row.classList.toggle("succeeded", status === "completed");
+  span.row.classList.toggle("failed", status === "failed");
   span.state.textContent = (
     statusEvent.status ||
     statusEvent.stream ||
