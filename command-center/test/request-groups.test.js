@@ -5,6 +5,9 @@ import {
   applySpanEvent,
   applyTraceEvent,
   getOrCreateSpan,
+  traceCounts,
+  isMainCommandEvent,
+  isTraceActive,
 } from "../public/request-groups.js";
 
 const trace = "6b249a5600000000e6fc96e70b0c3a80";
@@ -94,6 +97,9 @@ test("malformed Span IDs are not grouped", () => {
 test("Trace title ignores protocol setup events until an actionable tool starts", () => {
   const group = {
     operations: new Map(),
+    communicationErrors: new Map(),
+    communicationEvents: new Map(),
+    errors: new Map(),
     latestEvent: null,
     startedEvent: null,
     mainOperation: null,
@@ -136,6 +142,9 @@ test("Trace title ignores protocol setup events until an actionable tool starts"
 test("Trace title follows the latest actionable command and uses its last response", () => {
   const group = {
     operations: new Map(),
+    communicationErrors: new Map(),
+    communicationEvents: new Map(),
+    errors: new Map(),
     latestEvent: null,
     startedEvent: null,
     mainOperation: null,
@@ -187,6 +196,9 @@ test("Trace title follows the latest actionable command and uses its last respon
 test("Trace command selection is deterministic when events arrive out of order", () => {
   const group = {
     operations: new Map(),
+    communicationErrors: new Map(),
+    communicationEvents: new Map(),
+    errors: new Map(),
     latestEvent: null,
     startedEvent: null,
     mainOperation: null,
@@ -208,4 +220,212 @@ test("Trace command selection is deterministic when events arrive out of order",
     }),
   );
   assert.equal(group.mainOperation.command, "write_file");
+});
+
+test("control methods are excluded from command history and counted as communication failures", () => {
+  const group = {
+    operations: new Map(),
+    communicationErrors: new Map(),
+    communicationEvents: new Map(),
+    errors: new Map(),
+    latestEvent: null,
+    startedEvent: null,
+    mainOperation: null,
+  };
+  for (const method of [
+    "server/discover",
+    "initialize",
+    "notifications/initialized",
+  ]) {
+    applyTraceEvent(
+      group,
+      event("started", "2026-12-19T12:00:00Z", {
+        method,
+        tool: method,
+        callId: `${method}-start`,
+      }),
+    );
+  }
+  applyTraceEvent(
+    group,
+    event("failed", "2026-12-19T12:00:01Z", {
+      method: "server/discover",
+      tool: "server/discover",
+      callId: "discover-1",
+      message: "server/discover failed",
+    }),
+  );
+  assert.equal(group.operations.size, 0);
+  assert.equal(group.mainOperation, null);
+  assert.deepEqual(traceCounts(group), {
+    total: 0,
+    succeeded: 0,
+    failed: 0,
+    communicationErrors: 1,
+  });
+  assert.equal(group.errors.get("discover-1").errorKind, "communication");
+  assert.equal(
+    isMainCommandEvent({ method: "initialize", tool: "initialize" }),
+    false,
+  );
+});
+
+test("main command counts are deduplicated by call identity and track terminal outcomes", () => {
+  const group = {
+    operations: new Map(),
+    communicationErrors: new Map(),
+    communicationEvents: new Map(),
+    errors: new Map(),
+    latestEvent: null,
+    startedEvent: null,
+    mainOperation: null,
+  };
+  const start = event("started", "2026-12-19T12:00:00Z", {
+    method: "tools/call",
+    tool: "start_process",
+    command: "git status",
+    callId: "call-1",
+  });
+  applyTraceEvent(group, start);
+  applyTraceEvent(
+    group,
+    event("completed", "2026-12-19T12:00:01Z", {
+      type: "shell",
+      tool: "start_process",
+      command: "git status",
+      callId: "call-1",
+    }),
+  );
+  applyTraceEvent(
+    group,
+    event("completed", "2026-12-19T12:00:02Z", {
+      method: "tools/call",
+      tool: "start_process",
+      command: "git status",
+      callId: "call-1",
+    }),
+  );
+  applyTraceEvent(
+    group,
+    event("started", "2026-12-19T12:00:03Z", {
+      method: "tools/call",
+      tool: "read_file",
+      command: "read_file",
+      callId: "call-2",
+    }),
+  );
+  applyTraceEvent(
+    group,
+    event("failed", "2026-12-19T12:00:04Z", {
+      method: "tools/call",
+      tool: "read_file",
+      command: "read_file",
+      callId: "call-2",
+      message: "permission denied",
+    }),
+  );
+  assert.deepEqual(traceCounts(group), {
+    total: 2,
+    succeeded: 1,
+    failed: 1,
+    communicationErrors: 0,
+  });
+  assert.equal(group.mainOperation.command, "read_file");
+  assert.equal(group.errors.get("call-2").errorKind, "command");
+});
+
+test("trace remains active until the configured interval after its last command response", () => {
+  const group = {
+    operations: new Map(),
+    communicationErrors: new Map(),
+    communicationEvents: new Map(),
+    errors: new Map(),
+    latestEvent: null,
+    startedEvent: null,
+    mainOperation: null,
+  };
+  applyTraceEvent(
+    group,
+    event("started", "2026-12-19T12:00:00.000Z", {
+      method: "tools/call",
+      tool: "read_file",
+      callId: "call-1",
+    }),
+  );
+  assert.equal(
+    isTraceActive(group, Date.parse("2026-12-19T12:00:20Z"), 10_000),
+    true,
+  );
+  applyTraceEvent(
+    group,
+    event("completed", "2026-12-19T12:00:05.000Z", {
+      method: "tools/call",
+      tool: "read_file",
+      callId: "call-1",
+    }),
+  );
+  assert.equal(
+    isTraceActive(group, Date.parse("2026-12-19T12:00:14.999Z"), 10_000),
+    true,
+  );
+  assert.equal(
+    isTraceActive(group, Date.parse("2026-12-19T12:00:15.000Z"), 10_000),
+    false,
+  );
+});
+
+test("failed non-tool protocol methods are counted as communication errors", () => {
+  const group = new TraceGroupStore().getOrCreate(trace, () => ({}));
+  applyTraceEvent(
+    group,
+    event("started", "2026-12-19T12:01:00Z", {
+      method: "tools/list",
+      tool: "tools/list",
+      callId: "list-1",
+    }),
+  );
+  applyTraceEvent(
+    group,
+    event("failed", "2026-12-19T12:01:01Z", {
+      method: "tools/list",
+      tool: "tools/list",
+      callId: "list-1",
+    }),
+  );
+  assert.deepEqual(traceCounts(group), {
+    total: 0,
+    succeeded: 0,
+    failed: 0,
+    communicationErrors: 1,
+  });
+  assert.equal(group.errors.get("list-1").errorKind, "communication");
+});
+
+test("an upstream transport failure terminates its matching command by Span ID", () => {
+  const group = new TraceGroupStore().getOrCreate(trace, () => ({}));
+  applyTraceEvent(
+    group,
+    event("started", "2026-12-19T12:02:00Z", {
+      method: "tools/call",
+      tool: "read_file",
+      callId: "read-transport",
+      spanId: "51f7d232bd895018",
+    }),
+  );
+  applyTraceEvent(
+    group,
+    event("failed", "2026-12-19T12:02:01Z", {
+      method: "transport",
+      tool: "upstream",
+      spanId: "51f7d232bd895018",
+      message: "Upstream connection failed: ECONNREFUSED",
+    }),
+  );
+  assert.equal(group.mainOperation.responseEvent.tool, "upstream");
+  assert.deepEqual(traceCounts(group), {
+    total: 1,
+    succeeded: 0,
+    failed: 1,
+    communicationErrors: 1,
+  });
 });

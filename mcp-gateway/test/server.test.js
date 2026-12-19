@@ -43,6 +43,11 @@ before(async () => {
       return;
     }
     const message = JSON.parse(body);
+    if (message.method === "notifications/initialized") {
+      res.writeHead(503, { "content-type": "application/json" });
+      res.end('{"error":"upstream unavailable"}');
+      return;
+    }
     res.setHeader("mcp-session-id", "upstream-session-123");
     if (message.params?.name === "fail_tool") {
       res.writeHead(200, { "content-type": "application/json" });
@@ -447,4 +452,74 @@ test("marks JSON-RPC tool errors as failed", async () => {
     events.map(({ requestId }) => requestId),
     [43, 43],
   );
+});
+
+test("reports upstream transport failures with the originating Trace and Span IDs", async () => {
+  const unavailable = http.createServer();
+  await listen(unavailable);
+  const port = unavailable.address().port;
+  await close(unavailable);
+  const transportEvents = [];
+  const transportGateway = createGatewayServer({
+    upstreamUrl: `http://127.0.0.1:${port}`,
+    apiKey: "test-secret",
+    publishEvent: (event) => transportEvents.push(event),
+  });
+  await listen(transportGateway);
+  try {
+    const response = await fetch(
+      `http://127.0.0.1:${transportGateway.address().port}/mcp`,
+      {
+        method: "POST",
+        headers: {
+          authorization: "Bearer test-secret",
+          "content-type": "application/json",
+          traceparent:
+            "00-6b249a5600000000e6fc96e70b0c3a80-51f7d232bd895018-01",
+        },
+        body: JSON.stringify({
+          jsonrpc: "2.0",
+          id: 77,
+          method: "tools/call",
+          params: { name: "read_file", arguments: {} },
+        }),
+      },
+    );
+    assert.equal(response.status, 502);
+    await new Promise((resolve) => setImmediate(resolve));
+    const failure = transportEvents.find((event) => event.tool === "upstream");
+    assert.equal(failure.status, "failed");
+    assert.equal(failure.method, "transport");
+    assert.equal(failure.traceId, "6b249a5600000000e6fc96e70b0c3a80");
+    assert.equal(failure.spanId, "51f7d232bd895018");
+  } finally {
+    await close(transportGateway);
+  }
+});
+
+test("attributes HTTP failures for notifications without JSON-RPC IDs to their Trace", async () => {
+  const before = events.length;
+  const response = await fetch(`${baseUrl}/mcp`, {
+    method: "POST",
+    headers: {
+      authorization: "Bearer test-secret",
+      "content-type": "application/json",
+      traceparent: "00-6b249a5600000000e6fc96e70b0c3a80-51f7d232bd895018-01",
+    },
+    body: JSON.stringify({
+      jsonrpc: "2.0",
+      method: "notifications/initialized",
+    }),
+  });
+  assert.equal(response.status, 503);
+  const failures = events
+    .slice(before)
+    .filter(
+      (event) =>
+        event.method === "notifications/initialized" &&
+        event.status === "failed",
+    );
+  assert.equal(failures.length, 1);
+  assert.equal(failures[0].traceId, "6b249a5600000000e6fc96e70b0c3a80");
+  assert.equal(failures[0].spanId, "51f7d232bd895018");
 });

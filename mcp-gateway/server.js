@@ -351,12 +351,26 @@ export function createGatewayServer({
                 message: `${description.method} failed (HTTP ${proxyRes.statusCode})`,
               });
             }
+            for (const description of notifications) {
+              emit({
+                callId: description.callId,
+                requestId: null,
+                ...description.correlation,
+                workspacePath: description.workspacePath,
+                tool: description.tool || description.method,
+                method: description.method,
+                status: "failed",
+                durationMs: Date.now() - description.startedAt,
+                message: `${description.method} failed (HTTP ${proxyRes.statusCode})`,
+              });
+            }
           }
         });
       },
     );
 
     const pending = new Map();
+    const notifications = [];
     if (["GET", "HEAD", "DELETE"].includes(req.method || "")) {
       req.resume();
       proxyReq.end();
@@ -378,12 +392,15 @@ export function createGatewayServer({
             `call-${++callSequence}`,
           );
           if (!description) continue;
+          const pendingDescription = {
+            ...description,
+            correlation,
+            startedAt: Date.now(),
+          };
           if (description.id !== undefined && description.id !== null) {
-            pending.set(String(description.id), {
-              ...description,
-              correlation,
-              startedAt: Date.now(),
-            });
+            pending.set(String(description.id), pendingDescription);
+          } else {
+            notifications.push(pendingDescription);
           }
           emit({
             callId: description.callId,
@@ -405,6 +422,8 @@ export function createGatewayServer({
         callId: undefined,
         requestId: null,
         tool: "upstream",
+        method: "transport",
+        ...correlation,
         status: "failed",
         message: `Upstream connection failed: ${error.code || "error"}`,
       });

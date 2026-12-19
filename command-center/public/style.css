@@ -1385,3 +1385,146 @@ footer b {
     max-height: 34px;
   }
 }
+
+/* Trace activity counts, inactive state, and the dedicated error panel. */
+.event-metadata {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-width: 0;
+  line-height: 1.15;
+}
+.event-counts {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: 7px;
+  font-size: 8px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.event-count {
+  color: var(--muted);
+}
+.event-count.succeeded {
+  color: var(--green);
+}
+.event-count.failed.has-count,
+.event-count.communication.has-count {
+  color: var(--red);
+}
+.event-row.inactive {
+  opacity: 0.58;
+}
+.event-row.active {
+  opacity: 1;
+}
+.event-row.active .event-state {
+  color: var(--green);
+}
+.error-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+  overflow-y: auto;
+}
+.error-row {
+  flex: 0 0 auto;
+  min-width: 0;
+  padding: 6px 9px;
+  border-bottom: 1px solid #172b38;
+  border-left: 2px solid var(--red);
+  background: linear-gradient(90deg, #f0787812, transparent 70%);
+}
+.error-row.communication-error {
+  border-left-color: var(--amber);
+  background: linear-gradient(90deg, #e8bd6810, transparent 70%);
+}
+.error-heading {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  min-width: 0;
+}
+.error-heading strong {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--red);
+  font-size: 9px;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.error-row.communication-error .error-heading strong {
+  color: var(--amber);
+}
+.error-heading time {
+  flex: 0 0 auto;
+  color: var(--muted);
+  font-size: 8px;
+  font-variant-numeric: tabular-nums;
+}
+.error-detail {
+  margin-top: 2px;
+  color: var(--text);
+  font-size: 9px;
+  overflow-wrap: anywhere;
+}
+.error-trace-id {
+  margin-top: 2px;
+  color: var(--muted);
+  font-size: 8px;
+  overflow-wrap: anywhere;
+}
+
+@media (min-width: 651px) {
+  .panels {
+    grid-template-rows: minmax(0, 1fr) minmax(150px, 0.55fr) minmax(100px, auto);
+  }
+  .console-panel {
+    grid-column: 1;
+    grid-row: 2;
+  }
+  .error-panel {
+    grid-column: 2;
+    grid-row: 2;
+  }
+  .system-panel {
+    grid-column: 1 / -1;
+    grid-row: 3;
+  }
+}
+@media (max-width: 650px) {
+  .activity-panel,
+  .span-panel,
+  .console-panel,
+  .error-panel,
+  .system-panel {
+    flex: 1 1 0;
+    min-height: 0;
+    height: auto;
+  }
+  .error-panel:not(.collapsed) .panel-content {
+    flex: 1 1 0;
+    min-height: 0;
+    max-height: max-content;
+  }
+  #error-list {
+    min-height: 0;
+    max-height: max-content;
+    overflow-y: auto;
+  }
+  .event-metadata {
+    gap: 5px;
+  }
+  .event-counts {
+    gap: 5px;
+    font-size: 7px;
+  }
+}
+
+.event-row.severity-critical.active .event-state {
+  color: var(--red);
+}

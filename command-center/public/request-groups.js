@@ -1,22 +1,56 @@
 const terminalStatuses = new Set(["completed", "failed"]);
-const controlMethods = new Set([
+export const controlMethods = new Set([
   "initialize",
   "notifications/initialized",
   "server/discover",
 ]);
 
-const isMainCommandEvent = (event) =>
+export const isCommunicationEvent = (event) =>
+  controlMethods.has(event.method) ||
+  controlMethods.has(event.tool) ||
+  event.tool === "upstream" ||
+  (typeof event.method === "string" && event.tool === event.method);
+
+export const isMainCommandEvent = (event) =>
   typeof event.tool === "string" &&
   event.tool.length > 0 &&
-  event.tool !== event.method &&
-  !controlMethods.has(event.method) &&
-  !controlMethods.has(event.tool);
+  !isCommunicationEvent(event) &&
+  event.tool !== event.method;
 
 export function applyTraceEvent(group, event) {
   const timestamp = eventTime(event);
   if (!group.startedEvent || timestamp < eventTime(group.startedEvent))
     group.startedEvent = event;
   if (isLaterEvent(event, group.latestEvent)) group.latestEvent = event;
+
+  if (isCommunicationEvent(event)) {
+    const key =
+      event.callId ||
+      `${event.spanId || "unknown"}:${event.tool || event.method}`;
+    const current = group.communicationEvents.get(key);
+    if (event.status && (!current || isLaterEvent(event, current))) {
+      group.communicationEvents.set(key, event);
+      if (event.status === "failed") {
+        group.communicationErrors.set(key, event);
+        group.errors.set(key, { ...event, errorKind: "communication" });
+      } else if (event.status === "completed") {
+        group.communicationErrors.delete(key);
+        group.errors.delete(key);
+      }
+    }
+    if (
+      event.tool === "upstream" &&
+      event.status === "failed" &&
+      event.spanId
+    ) {
+      const operation = [...group.operations.values()].find(
+        (item) => item.spanId === event.spanId,
+      );
+      if (operation && isLaterEvent(event, operation.responseEvent))
+        operation.responseEvent = event;
+    }
+    return;
+  }
   if (!isMainCommandEvent(event)) return;
 
   const operationKey =
@@ -25,20 +59,52 @@ export function applyTraceEvent(group, event) {
   if (!operation) {
     operation = {
       key: operationKey,
-      command: event.tool,
+      command: event.command || event.tool,
+      tool: event.tool,
+      spanId: event.spanId,
       startedEvent: null,
       responseEvent: null,
     };
     group.operations.set(operationKey, operation);
+    const transportFailure = [...group.communicationErrors.values()].find(
+      (item) => item.tool === "upstream" && item.spanId === operation.spanId,
+    );
+    if (transportFailure) operation.responseEvent = transportFailure;
   }
   if (!operation.startedEvent || timestamp < eventTime(operation.startedEvent))
     operation.startedEvent = event;
+  if (typeof event.command === "string" && event.command.trim())
+    operation.command = event.command.trim();
+  else if (!operation.command && typeof event.tool === "string")
+    operation.command = event.tool;
+  if (event.type === "shell" && event.status === "failed" && event.message) {
+    operation.failureDetail = event.message;
+    if (operation.responseEvent?.status === "failed") {
+      group.errors.set(operationKey, {
+        ...operation.responseEvent,
+        errorKind: "command",
+        command: operation.command,
+        message: operation.failureDetail,
+      });
+    }
+  }
   if (
+    event.type !== "shell" &&
     terminalStatuses.has(event.status) &&
     isLaterEvent(event, operation.responseEvent)
-  )
+  ) {
     operation.responseEvent = event;
-  if (typeof event.tool === "string") operation.command = event.tool;
+    if (event.status === "failed") {
+      group.errors.set(operationKey, {
+        ...event,
+        errorKind: "command",
+        command: operation.command,
+        message: operation.failureDetail || event.message,
+      });
+    } else {
+      group.errors.delete(operationKey);
+    }
+  }
 
   const current = group.mainOperation;
   if (
@@ -48,6 +114,26 @@ export function applyTraceEvent(group, event) {
       operation.key > current.key)
   )
     group.mainOperation = operation;
+}
+
+export function traceCounts(group) {
+  const operations = [...group.operations.values()];
+  return {
+    total: operations.length,
+    succeeded: operations.filter(
+      (item) => item.responseEvent?.status === "completed",
+    ).length,
+    failed: operations.filter((item) => item.responseEvent?.status === "failed")
+      .length,
+    communicationErrors: group.communicationErrors.size,
+  };
+}
+
+export function isTraceActive(group, now, activeWindowMs) {
+  const latest = group.mainOperation;
+  if (!latest) return false;
+  if (!latest.responseEvent) return true;
+  return now - eventTime(latest.responseEvent) < activeWindowMs;
 }
 
 const severityRank = { normal: 0, warning: 1, critical: 2 };
@@ -91,6 +177,9 @@ export class TraceGroupStore {
         startedEvent: null,
         mainOperation: null,
         operations: new Map(),
+        communicationErrors: new Map(),
+        communicationEvents: new Map(),
+        errors: new Map(),
       };
       this.#groups.set(key, group);
     }
@@ -125,6 +214,8 @@ export function getOrCreateSpan(traceGroup, spanId, create) {
 }
 
 export function applySpanEvent(group, event) {
+  if (!group.startedEvent || eventTime(event) < eventTime(group.startedEvent))
+    group.startedEvent = event;
   if (isLaterEvent(event, group.latestEvent)) group.latestEvent = event;
   if (event.status) {
     const currentTerminal = terminalStatuses.has(group.statusEvent?.status);

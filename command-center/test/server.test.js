@@ -31,6 +31,7 @@ before(async () => {
     recursive: true,
   });
   const env = { ...process.env, PORT: "0", WORKSPACE_ROOT: workspaceRoot };
+  delete env.TRACE_ACTIVE_WINDOW_SECONDS;
   delete env.SANDBOX_METRICS_URL;
   delete env.SANDBOX_METRICS_TOKEN;
   child = spawn(process.execPath, ["server.js"], {
@@ -249,4 +250,10 @@ test("tracks live SSE clients and streams real ingested events", async () => {
   await delay(20);
   status = await (await fetch(`${baseUrl}/api/status`)).json();
   assert.equal(status.activeClients, 0);
+});
+
+test("exposes the default configurable Trace active window", async () => {
+  const response = await fetch(`${baseUrl}/api/config`);
+  assert.equal(response.status, 200);
+  assert.deepEqual(await response.json(), { traceActiveWindowSeconds: 10 });
 });

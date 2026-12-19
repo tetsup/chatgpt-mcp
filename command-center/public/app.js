@@ -3,11 +3,15 @@ import {
   getOrCreateSpan,
   applySpanEvent,
   applyTraceEvent,
+  isMainCommandEvent,
+  traceCounts,
+  isTraceActive,
 } from "./request-groups.js";
 
 const mcp = document.querySelector("#mcp-log");
 const liveConsole = document.querySelector("#live-console");
 const spanList = document.querySelector("#span-list");
+const errorList = document.querySelector("#error-list");
 const sessionList = document.querySelector("#session-list");
 
 const panelToggleQuery = window.matchMedia("(max-width: 650px)");
@@ -29,6 +33,8 @@ panelToggleQuery.addEventListener("change", ({ matches }) => {
 });
 
 const traceGroups = new TraceGroupStore();
+const errorRows = new Map();
+let traceActiveWindowMs = 10_000;
 
 const sessionIds = new Set();
 let selectedSession = "";
@@ -121,6 +127,9 @@ const refreshVisibleEvents = () => {
   for (const row of mcpEventRows) {
     row.hidden = selectedSession && row.dataset.sessionId !== selectedSession;
   }
+  for (const row of errorRows.values()) {
+    row.hidden = selectedSession && row.dataset.sessionId !== selectedSession;
+  }
   renderLiveConsole();
   renderSpanList();
   if (![...mcpEventRows].some((row) => !row.hidden)) {
@@ -174,8 +183,8 @@ const renderSpanList = () => {
     return;
   }
   const spans = [...trace.spans.values()].sort((a, b) => {
-    const aTime = Date.parse(a.latestEvent?.timestamp) || 0;
-    const bTime = Date.parse(b.latestEvent?.timestamp) || 0;
+    const aTime = Date.parse(a.startedEvent?.timestamp) || 0;
+    const bTime = Date.parse(b.startedEvent?.timestamp) || 0;
     return bTime - aTime;
   });
   if (!spans.length) {
@@ -194,7 +203,7 @@ const updateTraceSummary = (trace) => {
   const operation = trace.mainOperation;
   const response = operation?.responseEvent;
   const status = response?.status || (operation ? "started" : "waiting");
-  const title = operation?.command || "Initializing…";
+  const title = operation?.command || "Waiting for command…";
   const startTime = timeOf(trace.startedEvent?.timestamp);
   const endTime = response ? timeOf(response.timestamp) : "";
   trace.timeRange.textContent = endTime
@@ -204,19 +213,114 @@ const updateTraceSummary = (trace) => {
   trace.title.textContent = title;
   trace.title.title = title;
   trace.traceIdLabel.textContent = trace.traceId;
+  const counts = traceCounts(trace);
+  trace.counts.total.textContent = `▣ ${counts.total}`;
+  trace.counts.succeeded.textContent = `✓ ${counts.succeeded}`;
+  trace.counts.failed.textContent = `× ${counts.failed}`;
+  trace.counts.communication.textContent = `⚠ ${counts.communicationErrors}`;
+  trace.counts.total.setAttribute(
+    "aria-label",
+    `Command executions: ${counts.total}`,
+  );
+  trace.counts.succeeded.setAttribute(
+    "aria-label",
+    `Successful commands: ${counts.succeeded}`,
+  );
+  trace.counts.failed.setAttribute(
+    "aria-label",
+    `Failed commands: ${counts.failed}`,
+  );
+  trace.counts.communication.setAttribute(
+    "aria-label",
+    `Communication errors: ${counts.communicationErrors}`,
+  );
+  trace.counts.failed.classList.toggle("has-count", counts.failed > 0);
+  trace.counts.communication.classList.toggle(
+    "has-count",
+    counts.communicationErrors > 0,
+  );
+  const active = isTraceActive(trace, Date.now(), traceActiveWindowMs);
+  trace.row.classList.toggle("inactive", !active);
+  trace.row.classList.toggle("active", active);
   trace.row.classList.remove(
     "severity-normal",
     "severity-warning",
     "severity-critical",
   );
   trace.row.classList.add(
-    status === "failed" ? "severity-critical" : "severity-normal",
+    counts.failed || counts.communicationErrors
+      ? "severity-critical"
+      : "severity-normal",
   );
   const selected = selectedTraceId === trace.traceId;
   trace.row.classList.toggle("selected", selected);
   trace.trigger.setAttribute("aria-pressed", String(selected));
   trace.row.hidden =
     selectedSession && trace.row.dataset.sessionId !== selectedSession;
+};
+const renderErrors = (trace) => {
+  for (const [key, error] of trace.errors) {
+    const rowKey = `${trace.traceId}:${key}`;
+    let row = errorRows.get(rowKey);
+    if (!row) {
+      row = document.createElement("article");
+      row.className = "error-row";
+      const heading = document.createElement("div");
+      heading.className = "error-heading";
+      const title = document.createElement("strong");
+      const timestamp = document.createElement("time");
+      heading.append(title, timestamp);
+      const detail = document.createElement("div");
+      detail.className = "error-detail";
+      const traceId = document.createElement("div");
+      traceId.className = "error-trace-id";
+      row.append(heading, detail, traceId);
+      row._parts = { title, timestamp, detail, traceId };
+      row.dataset.traceId = trace.traceId;
+      row.dataset.errorKey = key;
+      errorRows.set(rowKey, row);
+      errorList.prepend(row);
+    }
+    const { title, timestamp, detail, traceId } = row._parts;
+    const label =
+      error.errorKind === "communication"
+        ? `COMMUNICATION · ${error.tool || error.method || "transport"}`
+        : `COMMAND · ${error.command || error.tool || "unknown"}`;
+    title.textContent = label;
+    timestamp.textContent = timeOf(error.timestamp);
+    timestamp.dateTime = error.timestamp || "";
+    detail.textContent = error.message || `${label} failed`;
+    traceId.textContent = trace.traceId;
+    row.dataset.sessionId =
+      error.sessionId || trace.latestEvent?.sessionId || "";
+    row.title = `${label} · ${error.message || ""}`;
+    row.classList.toggle(
+      "communication-error",
+      error.errorKind === "communication",
+    );
+    row.hidden = selectedSession && row.dataset.sessionId !== selectedSession;
+  }
+  while (errorRows.size > 100) {
+    const oldest = errorList.lastElementChild;
+    if (!oldest) break;
+    const key = [...errorRows].find(([, row]) => row === oldest)?.[0];
+    if (!key) break;
+    traceGroups
+      .get(oldest.dataset.traceId)
+      ?.errors.delete(oldest.dataset.errorKey);
+    errorRows.delete(key);
+    oldest.remove();
+  }
+  if (!errorRows.size) {
+    if (!errorList.querySelector(".muted")) {
+      const empty = document.createElement("p");
+      empty.className = "muted";
+      empty.textContent = "No errors observed.";
+      errorList.append(empty);
+    }
+  } else {
+    errorList.querySelector(".muted")?.remove();
+  }
 };
 const getTraceGroup = (event) => {
   const group = traceGroups.getOrCreate(event.traceId, () => {
@@ -235,9 +339,27 @@ const getTraceGroup = (event) => {
     const title = document.createElement("strong");
     title.className = "event-title";
     summary.append(timeRange, state, title);
+    const metadata = document.createElement("div");
+    metadata.className = "event-metadata";
     const traceIdLabel = document.createElement("div");
     traceIdLabel.className = "event-trace-id";
-    trigger.append(summary, traceIdLabel);
+    const counts = {};
+    const countStrip = document.createElement("div");
+    countStrip.className = "event-counts";
+    for (const name of ["total", "succeeded", "failed", "communication"]) {
+      const item = document.createElement("span");
+      item.className = `event-count ${name}`;
+      counts[name] = item;
+      item.title = {
+        total: "Command executions",
+        succeeded: "Successful commands",
+        failed: "Failed commands",
+        communication: "Communication errors",
+      }[name];
+      countStrip.append(item);
+    }
+    metadata.append(traceIdLabel, countStrip);
+    trigger.append(summary, metadata);
     const created = {
       key: event.traceId.toLowerCase(),
       traceId: event.traceId.toLowerCase(),
@@ -247,6 +369,7 @@ const getTraceGroup = (event) => {
       title,
       state,
       traceIdLabel,
+      counts,
       spans: new Map(),
       latestEvent: null,
       startedEvent: null,
@@ -377,11 +500,16 @@ const appendTraceEvent = (event) => {
   const trace = getTraceGroup(event);
   if (!trace) return;
   applyTraceEvent(trace, event);
-  if (event.spanId && /^[\da-f]{16}$/i.test(event.spanId)) {
+  if (
+    isMainCommandEvent(event) &&
+    event.spanId &&
+    /^[\da-f]{16}$/i.test(event.spanId)
+  ) {
     const span = getSpanGroup(trace, event);
     appendDetailEvent(span.row, event);
     updateSpanSummary(span, event);
   }
+  renderErrors(trace);
   updateTraceSummary(trace);
   mcp.prepend(trace.row);
   if (selectedTraceId === trace.traceId) renderSpanList();
@@ -445,6 +573,23 @@ const receive = (event) => {
     flashSession(event.sessionId);
     appendShell(event);
   }
+};
+const loadConfig = async () => {
+  try {
+    const response = await fetch("/api/config", { cache: "no-store" });
+    if (!response.ok) return;
+    const config = await response.json();
+    if (
+      Number.isFinite(config.traceActiveWindowSeconds) &&
+      config.traceActiveWindowSeconds > 0
+    )
+      traceActiveWindowMs = config.traceActiveWindowSeconds * 1000;
+  } catch {
+    // Keep the documented 10-second fallback when runtime config is unavailable.
+  }
+};
+const refreshTraceActivity = () => {
+  for (const trace of traceGroups.values()) updateTraceSummary(trace);
 };
 const connect = () => {
   const stream = new EventSource("/api/events");
@@ -563,6 +708,8 @@ setInterval(() => {
 }, 250);
 setInterval(refreshStatus, 2000);
 setInterval(refreshSandbox, 3000);
+setInterval(refreshTraceActivity, 1000);
+loadConfig();
 refreshStatus();
 refreshSandbox();
 connect();

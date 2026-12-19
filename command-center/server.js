@@ -8,6 +8,11 @@ const root = path.dirname(fileURLToPath(import.meta.url));
 const publicRoot = path.resolve(root, "public");
 const workspaceRoot = path.resolve(process.env.WORKSPACE_ROOT || "/workspace");
 const port = Number(process.env.PORT || 8788);
+const traceActiveWindowSeconds =
+  Number.isFinite(Number(process.env.TRACE_ACTIVE_WINDOW_SECONDS)) &&
+  Number(process.env.TRACE_ACTIVE_WINDOW_SECONDS) > 0
+    ? Math.min(300, Number(process.env.TRACE_ACTIVE_WINDOW_SECONDS))
+    : 10;
 const clients = new Set();
 const history = [];
 const maxHistory = 500;
@@ -236,6 +241,10 @@ const server = http.createServer(async (req, res) => {
 
   if (url.pathname === "/api/status" && req.method === "GET") {
     return json(res, 200, statusSnapshot());
+  }
+
+  if (url.pathname === "/api/config" && req.method === "GET") {
+    return json(res, 200, { traceActiveWindowSeconds });
   }
 
   if (url.pathname === "/api/sandbox" && req.method === "GET") {

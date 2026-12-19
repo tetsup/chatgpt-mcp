@@ -103,19 +103,42 @@
             </div>
           </div>
         </article>
-        <article class="panel system-panel">
+        <article class="panel error-panel">
           <button
             class="panel-head panel-toggle"
             type="button"
             aria-expanded="true"
             aria-controls="panel-content-04"
           >
-            <span><b>04</b> LINUX SANDBOX</span>
+            <span><b>04</b> ERRORS</span>
+            <span class="panel-head-meta"
+              ><em>COMMAND / COMMUNICATION FAILURES</em
+              ><i aria-hidden="true"></i
+            ></span>
+          </button>
+          <div class="panel-content" id="panel-content-04">
+            <div
+              class="event-list error-list"
+              id="error-list"
+              aria-live="polite"
+            >
+              <p class="muted">No errors observed.</p>
+            </div>
+          </div>
+        </article>
+        <article class="panel system-panel">
+          <button
+            class="panel-head panel-toggle"
+            type="button"
+            aria-expanded="true"
+            aria-controls="panel-content-05"
+          >
+            <span><b>05</b> LINUX SANDBOX</span>
             <span class="panel-head-meta"
               ><em id="sandbox-status">CONNECTING</em><i aria-hidden="true"></i
             ></span>
           </button>
-          <div class="panel-content" id="panel-content-04">
+          <div class="panel-content" id="panel-content-05">
             <div class="system-content">
               <div class="host">
                 <span>NODE</span><strong id="hostname">--</strong>
