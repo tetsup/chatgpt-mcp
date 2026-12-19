@@ -8,6 +8,25 @@ const mcp = document.querySelector("#mcp-log");
 const liveConsole = document.querySelector("#live-console");
 const spanList = document.querySelector("#span-list");
 const sessionList = document.querySelector("#session-list");
+
+const panelToggleQuery = window.matchMedia("(max-width: 650px)");
+const panelToggles = [...document.querySelectorAll(".panel-toggle")];
+for (const toggle of panelToggles) {
+  toggle.addEventListener("click", () => {
+    if (!panelToggleQuery.matches) return;
+    const expanded = toggle.getAttribute("aria-expanded") === "true";
+    toggle.setAttribute("aria-expanded", String(!expanded));
+    toggle.closest(".panel").classList.toggle("collapsed", expanded);
+  });
+}
+panelToggleQuery.addEventListener("change", ({ matches }) => {
+  if (matches) return;
+  for (const toggle of panelToggles) {
+    toggle.setAttribute("aria-expanded", "true");
+    toggle.closest(".panel").classList.remove("collapsed");
+  }
+});
+
 const traceGroups = new TraceGroupStore();
 
 const sessionIds = new Set();

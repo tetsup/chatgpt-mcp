@@ -1116,3 +1116,143 @@ footer b {
     grid-row: 4;
   }
 }
+
+/* Panel headings become mobile-only accordion controls. */
+.panel-toggle {
+  width: 100%;
+  border: 0;
+  border-bottom: 1px solid var(--line);
+  background: transparent;
+  color: inherit;
+  text-align: left;
+  cursor: default;
+  font: inherit;
+}
+.panel-head-meta {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+.panel-head-meta i {
+  display: none;
+}
+.panel-content {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-height: 0;
+  overflow: hidden;
+}
+@media (max-width: 650px) {
+  .console {
+    gap: 6px;
+    padding: 7px;
+  }
+  .topbar {
+    min-height: 30px;
+    gap: 6px;
+    padding: 1px 2px 5px;
+  }
+  .brand {
+    gap: 6px;
+  }
+  .radar {
+    font-size: 15px;
+    line-height: 1;
+  }
+  .brand strong {
+    font-size: 9px;
+    letter-spacing: 0.12em;
+    line-height: 1.2;
+  }
+  .brand small {
+    font-size: 6px;
+    line-height: 1.2;
+  }
+  .status {
+    gap: 4px;
+    font-size: 7px;
+  }
+  .status i {
+    width: 5px;
+    height: 5px;
+  }
+  time {
+    font-size: 8px;
+  }
+  .panels {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: none;
+    grid-auto-rows: auto;
+    align-content: start;
+    gap: 7px;
+    overflow-x: hidden;
+    overflow-y: auto;
+    padding-bottom: 2px;
+  }
+  .activity-panel,
+  .span-panel,
+  .console-panel,
+  .system-panel {
+    grid-column: 1;
+    grid-row: auto;
+    min-height: 0;
+    height: auto;
+  }
+  .panel-toggle {
+    min-height: 34px;
+    height: 34px;
+    flex: 0 0 34px;
+    justify-content: space-between;
+    padding: 0 10px;
+    cursor: pointer;
+    appearance: none;
+    -webkit-appearance: none;
+  }
+  .panel-head-meta i {
+    display: block;
+    width: 7px;
+    height: 7px;
+    border-right: 1px solid var(--cyan);
+    border-bottom: 1px solid var(--cyan);
+    transform: rotate(45deg) translateY(-2px);
+    transition: transform 160ms ease;
+  }
+  .panel-toggle[aria-expanded="false"] .panel-head-meta i {
+    transform: rotate(-45deg);
+  }
+  .panel.collapsed {
+    height: 34px;
+    min-height: 34px;
+  }
+  .panel.collapsed .panel-content {
+    display: none;
+  }
+  .panel:not(.collapsed) .panel-content {
+    min-height: 110px;
+    max-height: 42dvh;
+  }
+  .activity-panel:not(.collapsed) .panel-content,
+  .span-panel:not(.collapsed) .panel-content {
+    min-height: 125px;
+  }
+  .console-panel:not(.collapsed) .panel-content {
+    min-height: 120px;
+  }
+  .system-panel:not(.collapsed) .panel-content {
+    min-height: 180px;
+    max-height: none;
+  }
+  .live-console,
+  .event-list {
+    min-height: 0;
+    flex: 1 1 auto;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .panel-head-meta i {
+    transition: none;
+  }
+}

@@ -50,62 +50,98 @@
       </section>
       <section class="panels">
         <article class="panel activity-panel">
-          <div class="panel-head">
+          <button
+            class="panel-head panel-toggle"
+            type="button"
+            aria-expanded="true"
+            aria-controls="panel-content-01"
+          >
             <span><b>01</b> MCP ACTIVITY</span>
-            <em>SELECT A TRACE TO VIEW SPANS</em>
-          </div>
-          <div class="event-list" id="mcp-log" aria-live="polite">
-            <p class="muted">Waiting for MCP requests...</p>
+            <span class="panel-head-meta"
+              ><em>SELECT A TRACE TO VIEW SPANS</em><i aria-hidden="true"></i
+            ></span>
+          </button>
+          <div class="panel-content" id="panel-content-01">
+            <div class="event-list" id="mcp-log" aria-live="polite">
+              <p class="muted">Waiting for MCP requests...</p>
+            </div>
           </div>
         </article>
         <article class="panel span-panel">
-          <div class="panel-head">
+          <button
+            class="panel-head panel-toggle"
+            type="button"
+            aria-expanded="true"
+            aria-controls="panel-content-02"
+          >
             <span><b>02</b> SPANS</span>
-            <em>SELECT A TRACE</em>
-          </div>
-          <div class="event-list span-list" id="span-list" aria-live="polite">
-            <p class="muted">Select a Trace ID to inspect its spans.</p>
+            <span class="panel-head-meta"
+              ><em>SELECT A TRACE</em><i aria-hidden="true"></i
+            ></span>
+          </button>
+          <div class="panel-content" id="panel-content-02">
+            <div class="event-list span-list" id="span-list" aria-live="polite">
+              <p class="muted">Select a Trace ID to inspect its spans.</p>
+            </div>
           </div>
         </article>
         <article class="panel console-panel">
-          <div class="panel-head">
+          <button
+            class="panel-head panel-toggle"
+            type="button"
+            aria-expanded="true"
+            aria-controls="panel-content-03"
+          >
             <span><b>03</b> LIVE CONSOLE</span>
-            <em class="live">STREAM / TAIL</em>
-          </div>
-          <div class="live-console" id="live-console" aria-live="off">
-            <p class="muted">Waiting for command output...</p>
+            <span class="panel-head-meta"
+              ><em class="live">STREAM / TAIL</em><i aria-hidden="true"></i
+            ></span>
+          </button>
+          <div class="panel-content" id="panel-content-03">
+            <div class="live-console" id="live-console" aria-live="off">
+              <p class="muted">Waiting for command output...</p>
+            </div>
           </div>
         </article>
         <article class="panel system-panel">
-          <div class="panel-head">
+          <button
+            class="panel-head panel-toggle"
+            type="button"
+            aria-expanded="true"
+            aria-controls="panel-content-04"
+          >
             <span><b>04</b> LINUX SANDBOX</span>
-            <em id="sandbox-status">CONNECTING</em>
-          </div>
-          <div class="system-content">
-            <div class="host">
-              <span>NODE</span><strong id="hostname">--</strong>
+            <span class="panel-head-meta"
+              ><em id="sandbox-status">CONNECTING</em><i aria-hidden="true"></i
+            ></span>
+          </button>
+          <div class="panel-content" id="panel-content-04">
+            <div class="system-content">
+              <div class="host">
+                <span>NODE</span><strong id="hostname">--</strong>
+              </div>
+              <div class="host">
+                <span>PLATFORM</span><strong id="platform">--</strong>
+              </div>
+              <div class="host">
+                <span>UPTIME</span><strong id="uptime">--</strong>
+              </div>
+              <div class="meter-label">
+                <span>CPU / ALLOCATED LIMIT</span
+                ><strong id="cpu-label">--</strong>
+              </div>
+              <div class="meter"><i id="cpu-bar"></i></div>
+              <div class="meter-label">
+                <span>MEMORY</span><strong id="memory-label">--</strong>
+              </div>
+              <div class="meter"><i id="memory-bar"></i></div>
+              <div class="host">
+                <span>PROCESSES</span><strong id="processes">--</strong>
+              </div>
+              <p class="footnote" id="telemetry-note">
+                WAITING FOR SANDBOX TELEMETRY
+              </p>
             </div>
-            <div class="host">
-              <span>PLATFORM</span><strong id="platform">--</strong>
-            </div>
-            <div class="host">
-              <span>UPTIME</span><strong id="uptime">--</strong>
-            </div>
-            <div class="meter-label">
-              <span>CPU / ALLOCATED LIMIT</span
-              ><strong id="cpu-label">--</strong>
-            </div>
-            <div class="meter"><i id="cpu-bar"></i></div>
-            <div class="meter-label">
-              <span>MEMORY</span><strong id="memory-label">--</strong>
-            </div>
-            <div class="meter"><i id="memory-bar"></i></div>
-            <div class="host">
-              <span>PROCESSES</span><strong id="processes">--</strong>
-            </div>
-            <p class="footnote" id="telemetry-note">
-              WAITING FOR SANDBOX TELEMETRY
-            </p>
           </div>
         </article>
       </section>
