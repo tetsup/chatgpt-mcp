@@ -1,7 +1,59 @@
 const terminalStatuses = new Set(["completed", "failed"]);
+const controlMethods = new Set([
+  "initialize",
+  "notifications/initialized",
+  "server/discover",
+]);
+
+const isMainCommandEvent = (event) =>
+  typeof event.tool === "string" &&
+  event.tool.length > 0 &&
+  event.tool !== event.method &&
+  !controlMethods.has(event.method) &&
+  !controlMethods.has(event.tool);
+
+export function applyTraceEvent(group, event) {
+  const timestamp = eventTime(event);
+  if (!group.startedEvent || timestamp < eventTime(group.startedEvent))
+    group.startedEvent = event;
+  if (isLaterEvent(event, group.latestEvent)) group.latestEvent = event;
+  if (!isMainCommandEvent(event)) return;
+
+  const operationKey =
+    event.callId || `${event.spanId || "unknown"}:${event.tool}`;
+  let operation = group.operations.get(operationKey);
+  if (!operation) {
+    operation = {
+      key: operationKey,
+      command: event.tool,
+      startedEvent: null,
+      responseEvent: null,
+    };
+    group.operations.set(operationKey, operation);
+  }
+  if (!operation.startedEvent || timestamp < eventTime(operation.startedEvent))
+    operation.startedEvent = event;
+  if (
+    terminalStatuses.has(event.status) &&
+    isLaterEvent(event, operation.responseEvent)
+  )
+    operation.responseEvent = event;
+  if (typeof event.tool === "string") operation.command = event.tool;
+
+  const current = group.mainOperation;
+  if (
+    !current ||
+    eventTime(operation.startedEvent) > eventTime(current.startedEvent) ||
+    (eventTime(operation.startedEvent) === eventTime(current.startedEvent) &&
+      operation.key > current.key)
+  )
+    group.mainOperation = operation;
+}
+
 const severityRank = { normal: 0, warning: 1, critical: 2 };
 
 const eventTime = (event) => {
+  if (!event) return Number.NEGATIVE_INFINITY;
   const value = Date.parse(event.timestamp);
   return Number.isFinite(value) ? value : Number.NEGATIVE_INFINITY;
 };
@@ -36,6 +88,9 @@ export class TraceGroupStore {
         ...create(),
         spans: new Map(),
         latestEvent: null,
+        startedEvent: null,
+        mainOperation: null,
+        operations: new Map(),
       };
       this.#groups.set(key, group);
     }

@@ -3,6 +3,7 @@ import { test } from "node:test";
 import {
   TraceGroupStore,
   applySpanEvent,
+  applyTraceEvent,
   getOrCreateSpan,
 } from "../public/request-groups.js";
 
@@ -88,4 +89,123 @@ test("malformed Span IDs are not grouped", () => {
     getOrCreateSpan(traceGroup, "not-a-span", () => ({})),
     null,
   );
+});
+
+test("Trace title ignores protocol setup events until an actionable tool starts", () => {
+  const group = {
+    operations: new Map(),
+    latestEvent: null,
+    startedEvent: null,
+    mainOperation: null,
+  };
+  applyTraceEvent(
+    group,
+    event("started", "2026-12-19T09:48:43Z", {
+      method: "server/discover",
+      tool: "server/discover",
+    }),
+  );
+  applyTraceEvent(
+    group,
+    event("completed", "2026-12-19T09:48:44Z", {
+      method: "initialize",
+      tool: "initialize",
+    }),
+  );
+  applyTraceEvent(
+    group,
+    event("started", "2026-12-19T09:48:45Z", {
+      method: "notifications/initialized",
+      tool: "notifications/initialized",
+    }),
+  );
+  assert.equal(group.mainOperation, null);
+  applyTraceEvent(
+    group,
+    event("started", "2026-12-19T09:48:47Z", {
+      method: "tools/call",
+      tool: "read_file",
+      callId: "call-4",
+    }),
+  );
+  assert.equal(group.mainOperation.command, "read_file");
+  assert.equal(group.mainOperation.startedEvent.status, "started");
+  assert.equal(group.startedEvent.timestamp, "2026-12-19T09:48:43Z");
+});
+
+test("Trace title follows the latest actionable command and uses its last response", () => {
+  const group = {
+    operations: new Map(),
+    latestEvent: null,
+    startedEvent: null,
+    mainOperation: null,
+  };
+  const readStarted = event("started", "2026-12-19T09:48:47Z", {
+    method: "tools/call",
+    tool: "read_file",
+    callId: "read-1",
+  });
+  const writeStarted = event("started", "2026-12-19T09:48:50Z", {
+    method: "tools/call",
+    tool: "write_file",
+    callId: "write-1",
+  });
+  applyTraceEvent(group, readStarted);
+  applyTraceEvent(group, writeStarted);
+  applyTraceEvent(
+    group,
+    event("completed", "2026-12-19T09:48:51Z", {
+      method: "tools/call",
+      tool: "read_file",
+      callId: "read-1",
+    }),
+  );
+  assert.equal(group.mainOperation.command, "write_file");
+  assert.equal(group.mainOperation.responseEvent, null);
+  applyTraceEvent(
+    group,
+    event("completed", "2026-12-19T09:48:53Z", {
+      method: "tools/call",
+      tool: "write_file",
+      callId: "write-1",
+    }),
+  );
+  applyTraceEvent(
+    group,
+    event("completed", "2026-12-19T09:48:54Z", {
+      method: "tools/call",
+      tool: "write_file",
+      callId: "write-1",
+    }),
+  );
+  assert.equal(
+    group.mainOperation.responseEvent.timestamp,
+    "2026-12-19T09:48:54Z",
+  );
+});
+
+test("Trace command selection is deterministic when events arrive out of order", () => {
+  const group = {
+    operations: new Map(),
+    latestEvent: null,
+    startedEvent: null,
+    mainOperation: null,
+  };
+  applyTraceEvent(
+    group,
+    event("started", "2026-12-19T09:48:50Z", {
+      method: "tools/call",
+      tool: "write_file",
+      callId: "write-1",
+    }),
+  );
+  applyTraceEvent(
+    group,
+    event("started", "2026-12-19T09:48:47Z", {
+      method: "tools/call",
+      tool: "read_file",
+      callId: "read-1",
+    }),
+  );
+  assert.equal(group.mainOperation.command, "write_file");
 });

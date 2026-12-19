@@ -2,6 +2,7 @@ import {
   TraceGroupStore,
   getOrCreateSpan,
   applySpanEvent,
+  applyTraceEvent,
 } from "./request-groups.js";
 
 const mcp = document.querySelector("#mcp-log");
@@ -31,9 +32,7 @@ const traceGroups = new TraceGroupStore();
 
 const sessionIds = new Set();
 let selectedSession = "";
-let traceSequence = 0;
 let selectedTraceId = "";
-const traceNumbers = new Map();
 const consoleQueue = [];
 let consoleDraining = false;
 const mcpEventRows = new Set();
@@ -192,11 +191,27 @@ const updateTraceSummary = (trace) => {
   const latestEvent = trace.latestEvent;
   if (!latestEvent) return;
   trace.row.dataset.sessionId = latestEvent.sessionId || "";
-  trace.stamp.textContent = timeOf(latestEvent.timestamp);
-  trace.source.textContent = latestEvent.source || "gateway";
-  trace.title.textContent = `id:${traceNumbers.get(trace.traceId)}`;
-  trace.state.textContent = `${trace.spans.size} SPAN${trace.spans.size === 1 ? "" : "S"}`;
-  trace.traceIdLabel.textContent = trace.traceId.slice(0, 12);
+  const operation = trace.mainOperation;
+  const response = operation?.responseEvent;
+  const status = response?.status || (operation ? "started" : "waiting");
+  const title = operation?.command || "Initializing…";
+  const startTime = timeOf(trace.startedEvent?.timestamp);
+  const endTime = response ? timeOf(response.timestamp) : "";
+  trace.timeRange.textContent = endTime
+    ? `${startTime} → ${endTime}`
+    : startTime;
+  trace.state.textContent = status.toUpperCase();
+  trace.title.textContent = title;
+  trace.title.title = title;
+  trace.traceIdLabel.textContent = trace.traceId;
+  trace.row.classList.remove(
+    "severity-normal",
+    "severity-warning",
+    "severity-critical",
+  );
+  trace.row.classList.add(
+    status === "failed" ? "severity-critical" : "severity-normal",
+  );
   const selected = selectedTraceId === trace.traceId;
   trace.row.classList.toggle("selected", selected);
   trace.trigger.setAttribute("aria-pressed", String(selected));
@@ -211,35 +226,32 @@ const getTraceGroup = (event) => {
     trigger.type = "button";
     trigger.className = "event";
     trigger.setAttribute("aria-pressed", "false");
-    const meta = document.createElement("div");
-    meta.className = "meta";
-    const stamp = document.createElement("span");
-    stamp.className = "event-time";
-    const source = document.createElement("span");
-    source.className = "event-source";
-    meta.append(stamp, source);
-    const title = document.createElement("strong");
-    title.className = "event-title";
-    const statusLine = document.createElement("div");
-    statusLine.className = "event-status-line";
+    const summary = document.createElement("div");
+    summary.className = "event-summary";
+    const timeRange = document.createElement("span");
+    timeRange.className = "event-time-range";
     const state = document.createElement("span");
     state.className = "event-state";
-    const traceIdLabel = document.createElement("span");
+    const title = document.createElement("strong");
+    title.className = "event-title";
+    summary.append(timeRange, state, title);
+    const traceIdLabel = document.createElement("div");
     traceIdLabel.className = "event-trace-id";
-    statusLine.append(state, traceIdLabel);
-    trigger.append(meta, title, statusLine);
+    trigger.append(summary, traceIdLabel);
     const created = {
       key: event.traceId.toLowerCase(),
       traceId: event.traceId.toLowerCase(),
       row,
       trigger,
-      stamp,
-      source,
+      timeRange,
       title,
       state,
       traceIdLabel,
       spans: new Map(),
       latestEvent: null,
+      startedEvent: null,
+      mainOperation: null,
+      operations: new Map(),
     };
     trigger.addEventListener("click", () => {
       selectedTraceId = created.traceId;
@@ -362,18 +374,9 @@ const appendLiveConsole = (event) => {
 };
 const appendTraceEvent = (event) => {
   if (!event.traceId) return;
-  let number = traceNumbers.get(event.traceId.toLowerCase());
-  if (!number) {
-    number = ++traceSequence;
-    traceNumbers.set(event.traceId.toLowerCase(), number);
-  }
   const trace = getTraceGroup(event);
   if (!trace) return;
-  if (
-    !trace.latestEvent ||
-    Date.parse(event.timestamp) >= Date.parse(trace.latestEvent.timestamp)
-  )
-    trace.latestEvent = event;
+  applyTraceEvent(trace, event);
   if (event.spanId && /^[\da-f]{16}$/i.test(event.spanId)) {
     const span = getSpanGroup(trace, event);
     appendDetailEvent(span.row, event);
