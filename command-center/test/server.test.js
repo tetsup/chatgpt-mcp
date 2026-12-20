@@ -31,6 +31,7 @@ before(async () => {
     recursive: true,
   });
   const env = { ...process.env, PORT: "0", WORKSPACE_ROOT: workspaceRoot };
+  delete env.TRACE_ACTIVE_WINDOW_SECONDS;
   delete env.SANDBOX_METRICS_URL;
   delete env.SANDBOX_METRICS_TOKEN;
   child = spawn(process.execPath, ["server.js"], {
@@ -159,13 +160,44 @@ test("keeps MCP activity visible when the producer omits callId", async () => {
       method: "tools/call",
       tool: "read_file",
       status: "failed",
+      requestId: 123,
     }),
   });
   assert.equal(response.status, 202);
   const frame = await reader.read();
   const text = new TextDecoder().decode(frame.value);
-  assert.match(text, /"callId":"event-/);
+  assert.doesNotMatch(text, /"callId":"event-/);
+  assert.match(text, /"requestId":123/);
   assert.match(text, /"tool":"read_file"/);
+  controller.abort();
+});
+
+test("preserves validated session, trace, and span correlation metadata", async () => {
+  const before = await (await fetch(`${baseUrl}/api/status`)).json();
+  const controller = new AbortController();
+  const stream = await fetch(`${baseUrl}/api/events`, {
+    headers: { "last-event-id": String(before.eventsReceived) },
+    signal: controller.signal,
+  });
+  const reader = stream.body.getReader();
+  await reader.read();
+  const response = await fetch(`${baseUrl}/api/events`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({
+      type: "mcp",
+      source: "gateway",
+      sessionId: "chat-session-1",
+      traceId: "6b249a5600000000e6fc96e70b0c3a80",
+      spanId: "51f7d232bd895018",
+      requestId: 1,
+    }),
+  });
+  assert.equal(response.status, 202);
+  const frame = new TextDecoder().decode((await reader.read()).value);
+  assert.match(frame, /"sessionId":"chat-session-1"/);
+  assert.match(frame, /"traceId":"6b249a5600000000e6fc96e70b0c3a80"/);
+  assert.match(frame, /"spanId":"51f7d232bd895018"/);
   controller.abort();
 });
 
@@ -218,4 +250,10 @@ test("tracks live SSE clients and streams real ingested events", async () => {
   await delay(20);
   status = await (await fetch(`${baseUrl}/api/status`)).json();
   assert.equal(status.activeClients, 0);
+});
+
+test("exposes the default configurable Trace active window", async () => {
+  const response = await fetch(`${baseUrl}/api/config`);
+  assert.equal(response.status, 200);
+  assert.deepEqual(await response.json(), { traceActiveWindowSeconds: 10 });
 });

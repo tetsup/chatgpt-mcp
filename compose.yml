@@ -93,6 +93,7 @@ services:
     restart: unless-stopped
     environment:
       PORT: "8788"
+      TRACE_ACTIVE_WINDOW_SECONDS: "${TRACE_ACTIVE_WINDOW_SECONDS:-10}"
       SANDBOX_METRICS_URL: "http://linux-sandbox:8081/metrics"
       SANDBOX_METRICS_TOKEN: "${SUPERGATEWAY_API_KEY}"
       WORKSPACE_ROOT: /workspace

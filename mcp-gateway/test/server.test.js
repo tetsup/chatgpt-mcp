@@ -43,6 +43,12 @@ before(async () => {
       return;
     }
     const message = JSON.parse(body);
+    if (message.method === "notifications/initialized") {
+      res.writeHead(503, { "content-type": "application/json" });
+      res.end('{"error":"upstream unavailable"}');
+      return;
+    }
+    res.setHeader("mcp-session-id", "upstream-session-123");
     if (message.params?.name === "fail_tool") {
       res.writeHead(200, { "content-type": "application/json" });
       res.end(
@@ -215,6 +221,8 @@ test("forwards MCP requests and emits method lifecycle events without arguments"
     headers: {
       authorization: "Bearer test-secret",
       "content-type": "application/json",
+      "x-openai-session": "chat-session-probe",
+      traceparent: "00-6b249a5600000000e6fc96e70b0c3a80-51f7d232bd895018-01",
     },
     body: JSON.stringify(request),
   });
@@ -227,6 +235,18 @@ test("forwards MCP requests and emits method lifecycle events without arguments"
   await new Promise((resolve) => setImmediate(resolve));
   assert.ok(events[1].durationMs >= 0);
   assert.deepEqual(
+    events.map(({ requestId }) => requestId),
+    [42, 42],
+  );
+  assert.ok(events.every(({ callId }) => /^call-\d+$/.test(callId)));
+  assert.ok(events.every((event) => event.sessionId === "chat-session-probe"));
+  assert.ok(
+    events.every(
+      (event) => event.traceId === "6b249a5600000000e6fc96e70b0c3a80",
+    ),
+  );
+  assert.ok(events.every((event) => event.spanId === "51f7d232bd895018"));
+  assert.deepEqual(
     events.map(({ tool, status }) => ({ tool, status })),
     [
       { tool: "read_file", status: "started" },
@@ -236,6 +256,65 @@ test("forwards MCP requests and emits method lifecycle events without arguments"
   assert.equal(JSON.stringify(events).includes("/private/file"), false);
 });
 
+test("logs raw request and response bodies, including notification requests", async () => {
+  events.length = 0;
+  const logs = [];
+  const originalLog = console.log;
+  console.log = (...values) => logs.push(values.join(" "));
+  try {
+    const response = await fetch(`${baseUrl}/mcp`, {
+      method: "POST",
+      headers: {
+        authorization: "Bearer test-secret",
+        "content-type": "application/json",
+        "mcp-session-id": "client-session-456",
+      },
+      body: JSON.stringify({
+        jsonrpc: "2.0",
+        method: "tools/call",
+        params: { name: "private_tool", arguments: { secret: "do-not-log" } },
+      }),
+    });
+    assert.equal(response.status, 200);
+    await response.json();
+    await new Promise((resolve) => setImmediate(resolve));
+    assert.equal(events[0].requestId, null);
+    assert.ok(logs.some((line) => line.includes('"method":"tools/call"')));
+    assert.ok(logs.some((line) => line.includes('"secret":"do-not-log"')));
+    assert.ok(logs.some((line) => line.includes('"result":{"tools":[]}')));
+    assert.ok(logs.some((line) => line.includes("inbound request headers:")));
+    assert.ok(
+      logs.some((line) =>
+        line.includes('["mcp-session-id","client-session-456"]'),
+      ),
+    );
+    assert.ok(logs.some((line) => line.includes("upstream request headers:")));
+    assert.ok(logs.some((line) => line.includes("upstream response headers:")));
+    assert.ok(
+      logs.some((line) =>
+        line.includes('["mcp-session-id","upstream-session-123"]'),
+      ),
+    );
+    assert.ok(logs.some((line) => line.includes("outbound response headers:")));
+    const authorizationFingerprints = logs
+      .filter((line) => line.includes('["authorization","[REDACTED sha256:'))
+      .map((line) => line.match(/sha256:([0-9a-f]{12})/)?.[1]);
+    assert.ok(authorizationFingerprints.length >= 2);
+    assert.ok(authorizationFingerprints.every(Boolean));
+    assert.ok(
+      authorizationFingerprints.every(
+        (value) => value === authorizationFingerprints[0],
+      ),
+    );
+    assert.equal(
+      logs.some((line) => line.includes("test-secret")),
+      false,
+    );
+  } finally {
+    console.log = originalLog;
+  }
+});
+
 test("publishes real Desktop Commander output with the executed command", async () => {
   events.length = 0;
   const response = await fetch(`${baseUrl}/mcp`, {
@@ -243,6 +322,8 @@ test("publishes real Desktop Commander output with the executed command", async 
     headers: {
       authorization: "Bearer test-secret",
       "content-type": "application/json",
+      "x-openai-session": "command-session",
+      traceparent: "00-6b249a5600000000e6fc96e70b0c3a80-601bfdefde9df2d5-01",
     },
     body: JSON.stringify({
       jsonrpc: "2.0",
@@ -263,6 +344,9 @@ test("publishes real Desktop Commander output with the executed command", async 
   const output = events.find((event) => event.type === "shell");
   assert.ok(output);
   assert.equal(output.source, "desktop-commander");
+  assert.equal(output.sessionId, "command-session");
+  assert.equal(output.traceId, "6b249a5600000000e6fc96e70b0c3a80");
+  assert.equal(output.spanId, "601bfdefde9df2d5");
   assert.match(output.message, /real stdout/);
   assert.equal(
     output.command,
@@ -273,7 +357,9 @@ test("publishes real Desktop Commander output with the executed command", async 
   const completed = events.find((event) => event.status === "completed");
   assert.equal(output.callId, started.callId);
   assert.equal(completed.callId, started.callId);
-
+  assert.equal(started.requestId, 45);
+  assert.equal(output.requestId, 45);
+  assert.equal(completed.requestId, 45);
   await fetch(`${baseUrl}/mcp`, {
     method: "POST",
     headers: {
@@ -289,11 +375,9 @@ test("publishes real Desktop Commander output with the executed command", async 
   });
   await new Promise((resolve) => setImmediate(resolve));
   const followup = events.filter((event) => event.type === "shell").at(-1);
-  assert.equal(
-    followup.command,
-    "cd /workspace/project-a/worktree-one && printf 'hello world'",
-  );
+  assert.equal(followup.command, undefined);
   assert.equal(followup.workspacePath, "/workspace/project-a/worktree-one");
+  assert.equal(followup.requestId, 46);
   assert.equal(JSON.stringify(events).includes('"pid":123'), false);
 });
 
@@ -364,4 +448,78 @@ test("marks JSON-RPC tool errors as failed", async () => {
     events.map(({ status }) => status),
     ["started", "failed"],
   );
+  assert.deepEqual(
+    events.map(({ requestId }) => requestId),
+    [43, 43],
+  );
+});
+
+test("reports upstream transport failures with the originating Trace and Span IDs", async () => {
+  const unavailable = http.createServer();
+  await listen(unavailable);
+  const port = unavailable.address().port;
+  await close(unavailable);
+  const transportEvents = [];
+  const transportGateway = createGatewayServer({
+    upstreamUrl: `http://127.0.0.1:${port}`,
+    apiKey: "test-secret",
+    publishEvent: (event) => transportEvents.push(event),
+  });
+  await listen(transportGateway);
+  try {
+    const response = await fetch(
+      `http://127.0.0.1:${transportGateway.address().port}/mcp`,
+      {
+        method: "POST",
+        headers: {
+          authorization: "Bearer test-secret",
+          "content-type": "application/json",
+          traceparent:
+            "00-6b249a5600000000e6fc96e70b0c3a80-51f7d232bd895018-01",
+        },
+        body: JSON.stringify({
+          jsonrpc: "2.0",
+          id: 77,
+          method: "tools/call",
+          params: { name: "read_file", arguments: {} },
+        }),
+      },
+    );
+    assert.equal(response.status, 502);
+    await new Promise((resolve) => setImmediate(resolve));
+    const failure = transportEvents.find((event) => event.tool === "upstream");
+    assert.equal(failure.status, "failed");
+    assert.equal(failure.method, "transport");
+    assert.equal(failure.traceId, "6b249a5600000000e6fc96e70b0c3a80");
+    assert.equal(failure.spanId, "51f7d232bd895018");
+  } finally {
+    await close(transportGateway);
+  }
+});
+
+test("attributes HTTP failures for notifications without JSON-RPC IDs to their Trace", async () => {
+  const before = events.length;
+  const response = await fetch(`${baseUrl}/mcp`, {
+    method: "POST",
+    headers: {
+      authorization: "Bearer test-secret",
+      "content-type": "application/json",
+      traceparent: "00-6b249a5600000000e6fc96e70b0c3a80-51f7d232bd895018-01",
+    },
+    body: JSON.stringify({
+      jsonrpc: "2.0",
+      method: "notifications/initialized",
+    }),
+  });
+  assert.equal(response.status, 503);
+  const failures = events
+    .slice(before)
+    .filter(
+      (event) =>
+        event.method === "notifications/initialized" &&
+        event.status === "failed",
+    );
+  assert.equal(failures.length, 1);
+  assert.equal(failures[0].traceId, "6b249a5600000000e6fc96e70b0c3a80");
+  assert.equal(failures[0].spanId, "51f7d232bd895018");
 });
