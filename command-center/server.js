@@ -16,6 +16,7 @@ const traceActiveWindowSeconds =
 const clients = new Set();
 const history = [];
 const maxHistory = 500;
+const maxReplayEvents = 100;
 const startedAt = Date.now();
 let sequence = 0;
 let sandbox = {
@@ -264,10 +265,11 @@ const server = http.createServer(async (req, res) => {
     });
     res.write("retry: 3000\n: connected\n\n");
     const lastId = Number(req.headers["last-event-id"] || 0);
-    for (const item of history) {
-      if (Number.isSafeInteger(lastId) && item.id > lastId) {
-        res.write(`id: ${item.id}\ndata: ${JSON.stringify(item)}\n\n`);
-      }
+    const replay = history
+      .filter((item) => Number.isSafeInteger(lastId) && item.id > lastId)
+      .slice(-maxReplayEvents);
+    for (const item of replay) {
+      res.write(`id: ${item.id}\ndata: ${JSON.stringify(item)}\n\n`);
     }
     clients.add(res);
     res.on("close", () => clients.delete(res));

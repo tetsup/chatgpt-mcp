@@ -47,6 +47,14 @@ const sessionLedTimers = new Map();
 const sessionNumbers = new Map();
 const liveLines = [];
 const maxLiveLines = 8;
+const consoleDrainIntervals = [
+  { backlog: 100, interval: 10 },
+  { backlog: 30, interval: 20 },
+  { backlog: 10, interval: 50 },
+];
+const consoleDrainInterval = () =>
+  consoleDrainIntervals.find(({ backlog }) => consoleQueue.length > backlog)
+    ?.interval ?? 100;
 
 const pad = (value) => String(value).padStart(2, "0");
 const timeOf = (value) => {
@@ -494,7 +502,9 @@ const drainConsoleQueue = async () => {
     renderLiveConsole();
     liveConsole.scrollTop = liveConsole.scrollHeight;
     if (consoleQueue.length)
-      await new Promise((resolve) => setTimeout(resolve, 100));
+      await new Promise((resolve) =>
+        setTimeout(resolve, consoleDrainInterval()),
+      );
   }
   consoleDraining = false;
 };
