@@ -257,3 +257,43 @@ test("exposes the default configurable Trace active window", async () => {
   assert.equal(response.status, 200);
   assert.deepEqual(await response.json(), { traceActiveWindowSeconds: 10 });
 });
+
+test("replays at most the latest 100 events after the client cursor", async () => {
+  const before = await (await fetch(`${baseUrl}/api/status`)).json();
+  for (let index = 0; index < 105; index++) {
+    const response = await fetch(`${baseUrl}/api/events`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        type: "shell",
+        source: "replay-test",
+        command: `command-${index}`,
+      }),
+    });
+    assert.equal(response.status, 202);
+  }
+
+  const response = await fetch(`${baseUrl}/api/events`, {
+    headers: { "last-event-id": String(before.eventsReceived) },
+  });
+  const reader = response.body.getReader();
+  const decoder = new TextDecoder();
+  let buffer = "";
+  const events = [];
+  while (events.length < 100) {
+    const { value, done } = await reader.read();
+    assert.equal(done, false);
+    buffer += decoder.decode(value, { stream: true });
+    const frames = buffer.split("\n\n");
+    buffer = frames.pop();
+    for (const frame of frames) {
+      const data = frame.split("\n").find((line) => line.startsWith("data: "));
+      if (data) events.push(JSON.parse(data.slice(6)));
+    }
+  }
+  await reader.cancel();
+
+  assert.equal(events.length, 100);
+  assert.equal(events[0].command, "command-5");
+  assert.equal(events.at(-1).command, "command-104");
+});
