@@ -87,6 +87,25 @@ services:
     networks:
       - mcp-internal
 
+  copilot-cli:
+    build:
+      context: .
+      dockerfile: copilot-cli/Dockerfile
+    environment:
+      SUPERGATEWAY_API_KEY: ${SUPERGATEWAY_API_KEY}
+      COPILOT_GITHUB_TOKEN: ${COPILOT_GITHUB_TOKEN:-}
+      MCP_GATEWAY_URL: http://mcp-gateway:8080/mcp
+    depends_on:
+      - mcp-gateway
+    networks:
+      - mcp-internal
+    volumes:
+      - copilot-cli-home:/home/copilot
+    stdin_open: true
+    tty: true
+    profiles:
+      - tools
+
   command-center:
     build: ./command-center
     container_name: chatgpt-command-center
@@ -106,6 +125,9 @@ services:
     networks:
       - mcp-internal
       - public
+
+volumes:
+  copilot-cli-home:
 
 networks:
   mcp-internal:

@@ -1,43 +1,40 @@
 # Copilot CLI container
 
-This standalone container joins the Docker network used by the running
-`chatgpt-mcp-gateway` container. It does not modify or restart the Compose
-stack.
+Copilot CLI is defined as an optional Compose service on the same internal
+network as the MCP Gateway. It is started on demand rather than by the normal
+docker compose up command.
 
 ## Setup
 
-1. Create the repository-root `.env` from `.env.example` if it does not exist.
-2. Set `SUPERGATEWAY_API_KEY` there and, when using a PAT, add
-   `COPILOT_GITHUB_TOKEN` to the same file.
-3. Start the existing MCP Gateway / Command Center Compose stack.
-4. Run `./scripts/run-copilot-cli.sh` from this checkout.
+1. Set SUPERGATEWAY_API_KEY in the repository-root .env.
+2. Optionally set COPILOT_GITHUB_TOKEN in the same file when using a
+   fine-grained PAT.
+3. Start the stack with docker compose up -d.
+4. Start an interactive Copilot CLI session:
 
-The launcher loads the root `.env` and passes the two required credentials to
-the container as individual environment variables (`--env NAME`), not with
-Docker's `--env-file` option. Copilot CLI automatically uses
-`COPILOT_GITHUB_TOKEN` for authentication; no interactive token entry or manual
-`export` is needed. The root `.env` is git-ignored.
+       docker compose --profile tools run --build --rm copilot-cli
 
-The launcher builds the image, discovers the Gateway's Docker network, and
-starts an interactive shell. The Copilot CLI and its home directory are
-persisted in the image and a named Docker volume respectively. The entrypoint
-registers the `chatgpt-mcp` HTTP server using the Gateway key.
+Compose passes the credentials as explicit environment variables; this
+service does not use env_file. COPILOT_GITHUB_TOKEN may be left empty.
+Copilot CLI automatically uses it for authentication when provided. The
+entrypoint registers the chatgpt-mcp HTTP server using
+SUPERGATEWAY_API_KEY.
 
-## Authenticate manually
+The Copilot home directory is persisted in the named copilot-cli-home
+volume, so CLI configuration survives between sessions. Exit the shell to
+stop and remove the one-off container.
 
-For OAuth, run `copilot login`.
+## Authentication
 
-Alternatively, set `COPILOT_GITHUB_TOKEN` in the repository-root `.env`
-before starting the container. The launcher passes it through to Copilot CLI.
-Use a fine-grained
-PAT owned by your personal account with the **Copilot Requests** account
-permission; classic PATs are not supported. Rotate the token if the env file is
-exposed.
+For OAuth, run copilot login inside the container.
 
-If you choose `copilot login --with-token` instead, note that Linux containers
+Alternatively, set COPILOT_GITHUB_TOKEN in the repository-root .env before
+starting the container. Use a fine-grained PAT owned by your personal account
+with the **Copilot Requests** account permission; classic PATs are not
+supported. Rotate the token if the env file is exposed.
+
+If you choose copilot login --with-token instead, note that Linux containers
 without a Secret Service keychain may store the token in plaintext under
-`~/.copilot/config.json`, which is on the persistent home volume.
+~/.copilot/config.json, which is on the persistent home volume.
 
-Verify the MCP server with `copilot mcp list`. Exit the shell to stop and
-remove the container. The named home volume remains so CLI configuration
-survives the next launch.
+Verify the MCP server with copilot mcp list.
