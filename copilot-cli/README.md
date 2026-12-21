@@ -21,12 +21,13 @@ entrypoint registers the chatgpt-mcp HTTP server using
 SUPERGATEWAY_API_KEY.
 
 The Copilot home directory is persisted in the named copilot-cli-home
-volume, so CLI configuration survives between sessions. Exit the shell to
-stop and remove the one-off container.
+volume, so CLI configuration survives between sessions. The container starts
+Copilot CLI directly. Exit Copilot to stop and remove the one-off container.
 
 ## Authentication
 
-For OAuth, run copilot login inside the container.
+For OAuth, start the CLI and follow its sign-in prompt, or run
+`docker compose --profile tools run --build --rm copilot-cli login`.
 
 Alternatively, set COPILOT_GITHUB_TOKEN in the repository-root .env before
 starting the container. Use a fine-grained PAT owned by your personal account

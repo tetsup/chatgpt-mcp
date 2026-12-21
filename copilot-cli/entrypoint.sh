@@ -13,4 +13,4 @@ else
   echo "SUPERGATEWAY_API_KEY is unset; chatgpt-mcp was not registered."
 fi
 
-exec bash -l
+exec copilot "$@"
