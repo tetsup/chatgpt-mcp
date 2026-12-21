@@ -2,7 +2,10 @@ FROM node:22-bookworm-slim
 
 WORKDIR /workspace
 
-RUN npm install --global @github/copilot \
+RUN apt-get update \
+    && apt-get install --yes --no-install-recommends ca-certificates \
+    && rm -rf /var/lib/apt/lists/* \
+    && npm install --global @github/copilot \
     && mkdir -p /home/copilot \
     && chown -R node:node /home/copilot
 

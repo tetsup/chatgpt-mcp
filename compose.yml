@@ -95,6 +95,12 @@ services:
       SUPERGATEWAY_API_KEY: ${SUPERGATEWAY_API_KEY}
       COPILOT_GITHUB_TOKEN: ${COPILOT_GITHUB_TOKEN:-}
       MCP_GATEWAY_URL: http://mcp-gateway:8080/mcp
+      HTTP_PROXY: http://egress-proxy:3128
+      HTTPS_PROXY: http://egress-proxy:3128
+      http_proxy: http://egress-proxy:3128
+      https_proxy: http://egress-proxy:3128
+      NO_PROXY: mcp-gateway,localhost,127.0.0.1
+      no_proxy: mcp-gateway,localhost,127.0.0.1
     depends_on:
       - mcp-gateway
     networks:

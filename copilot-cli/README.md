@@ -12,7 +12,7 @@ docker compose up command.
 3. Start the stack with docker compose up -d.
 4. Start an interactive Copilot CLI session:
 
-       docker compose --profile tools run --build --rm copilot-cli
+       docker compose --profile tools run copilot-cli
 
 Compose passes the credentials as explicit environment variables; this
 service does not use env_file. COPILOT_GITHUB_TOKEN may be left empty.
@@ -22,12 +22,18 @@ SUPERGATEWAY_API_KEY.
 
 The Copilot home directory is persisted in the named copilot-cli-home
 volume, so CLI configuration survives between sessions. The container starts
-Copilot CLI directly. Exit Copilot to stop and remove the one-off container.
+Copilot CLI directly and reaches GitHub through the existing egress proxy. The
+proxy allowlist contains the documented GitHub Copilot endpoints. The image
+installs the Debian CA bundle so TLS verification has usable system roots.
+The one-off container remains after exit unless `--rm` is added.
 
 ## Authentication
 
 For OAuth, start the CLI and follow its sign-in prompt, or run
-`docker compose --profile tools run --build --rm copilot-cli login`.
+`docker compose --profile tools run copilot-cli login`.
+
+Build the image after Dockerfile changes with
+`docker compose --profile tools build copilot-cli`.
 
 Alternatively, set COPILOT_GITHUB_TOKEN in the repository-root .env before
 starting the container. Use a fine-grained PAT owned by your personal account
