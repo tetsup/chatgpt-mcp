@@ -28,7 +28,7 @@ fi
 
 if [[ ! -f "${ENV_FILE}" && -z "${SUPERGATEWAY_API_KEY:-}" ]]; then
   echo "Set SUPERGATEWAY_API_KEY or create ${ENV_FILE}." >&2
-  echo "The env file should contain only: SUPERGATEWAY_API_KEY=..." >&2
+  echo "The env file should contain SUPERGATEWAY_API_KEY and may also contain COPILOT_GITHUB_TOKEN." >&2
   exit 1
 fi
 
