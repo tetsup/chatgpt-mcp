@@ -6,7 +6,14 @@ REPO_DIR="$(cd -- "${SCRIPT_DIR}/.." && pwd)"
 IMAGE="${COPILOT_CLI_IMAGE:-chatgpt-mcp-copilot:local}"
 CONTAINER_NAME="${COPILOT_CLI_CONTAINER_NAME:-chatgpt-mcp-copilot}"
 GATEWAY_CONTAINER="${MCP_GATEWAY_CONTAINER:-chatgpt-mcp-gateway}"
-ENV_FILE="${COPILOT_CLI_ENV_FILE:-${REPO_DIR}/.env.copilot}"
+ENV_FILE="${REPO_DIR}/.env"
+
+if [[ -f "${ENV_FILE}" ]]; then
+  set -a
+  # shellcheck disable=SC1090
+  source "${ENV_FILE}"
+  set +a
+fi
 
 command -v docker >/dev/null 2>&1 || {
   echo "docker command not found" >&2
@@ -26,9 +33,8 @@ if [[ -z "${network}" ]]; then
   exit 1
 fi
 
-if [[ ! -f "${ENV_FILE}" && -z "${SUPERGATEWAY_API_KEY:-}" ]]; then
-  echo "Set SUPERGATEWAY_API_KEY or create ${ENV_FILE}." >&2
-  echo "The env file should contain SUPERGATEWAY_API_KEY and may also contain COPILOT_GITHUB_TOKEN." >&2
+if [[ -z "${SUPERGATEWAY_API_KEY:-}" ]]; then
+  echo "Set SUPERGATEWAY_API_KEY in ${ENV_FILE} or in the environment." >&2
   exit 1
 fi
 
@@ -44,11 +50,9 @@ run_args=(
   --volume "${CONTAINER_NAME}-home:/home/copilot"
   --env "MCP_GATEWAY_URL=http://mcp-gateway:8080/mcp"
 )
-if [[ -f "${ENV_FILE}" ]]; then
-  run_args+=(--env-file "${ENV_FILE}")
-fi
-if [[ -n "${SUPERGATEWAY_API_KEY:-}" ]]; then
-  run_args+=(--env SUPERGATEWAY_API_KEY)
+run_args+=(--env SUPERGATEWAY_API_KEY)
+if [[ -n "${COPILOT_GITHUB_TOKEN:-}" ]]; then
+  run_args+=(--env COPILOT_GITHUB_TOKEN)
 fi
 
 echo "Starting Copilot CLI container on network ${network}."
