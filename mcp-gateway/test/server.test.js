@@ -426,6 +426,40 @@ test("forwards MCP session termination requests", async () => {
   assert.equal(response.status, 204);
 });
 
+test("uses Copilot turn and tool-call metadata for Command Center correlation", async () => {
+  events.length = 0;
+  const request = {
+    jsonrpc: "2.0",
+    id: 73,
+    method: "tools/call",
+    params: {
+      name: "search_repositories",
+      arguments: { query: "tetsup/chatgpt-mcp" },
+      _meta: {
+        "com.github.copilot.turnId": "turn_copilot_abc123",
+        "com.github.copilot.toolCallId": "toolu_copilot_xyz789",
+      },
+    },
+  };
+  const response = await fetch(`${baseUrl}/mcp`, {
+    method: "POST",
+    headers: {
+      authorization: "Bearer test-secret",
+      "content-type": "application/json",
+    },
+    body: JSON.stringify(request),
+  });
+  assert.equal(response.status, 200);
+  await response.json();
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(events.length, 2);
+  assert.ok(events.every((event) => event.source === "copilot-cli"));
+  assert.ok(events.every((event) => event.traceId === "turn_copilot_abc123"));
+  assert.ok(events.every((event) => event.spanId === undefined));
+  assert.ok(events.every((event) => event.callId === "toolu_copilot_xyz789"));
+  assert.deepEqual(events.map((event) => event.status), ["started", "completed"]);
+});
+
 test("marks JSON-RPC tool errors as failed", async () => {
   events.length = 0;
   const response = await fetch(`${baseUrl}/mcp`, {

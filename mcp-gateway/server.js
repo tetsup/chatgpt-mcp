@@ -110,7 +110,21 @@ function workspacePathOf(args) {
   return undefined;
 }
 
-function requestDescription(message, callId) {
+function copilotCorrelation(message) {
+  const metadata = message?.params?._meta;
+  const turnId = metadata?.["com.github.copilot.turnId"];
+  const toolCallId = metadata?.["com.github.copilot.toolCallId"];
+  const validId = (value) =>
+    typeof value === "string" && value.length > 0 && value.length <= 120;
+  if (!validId(turnId) && !validId(toolCallId)) return null;
+  return {
+    source: "copilot-cli",
+    traceId: validId(turnId) ? turnId : undefined,
+    callId: validId(toolCallId) ? toolCallId : undefined,
+  };
+}
+
+function requestDescription(message, callId, headerCorrelation) {
   if (
     !message ||
     typeof message !== "object" ||
@@ -118,9 +132,14 @@ function requestDescription(message, callId) {
   ) {
     return null;
   }
+  const copilot = copilotCorrelation(message);
   return {
     id: message.id,
-    callId,
+    callId: copilot?.callId || callId,
+    correlation: copilot
+      ? { ...headerCorrelation, ...copilot }
+      : headerCorrelation,
+    source: copilot?.source || "mcp-gateway",
     method: message.method,
     tool: message.method === "tools/call" ? message.params?.name : undefined,
     command:
@@ -189,7 +208,8 @@ function emitProcessOutput(emit, description, message, processCommands) {
   }
   emit({
     type: "shell",
-    source: "desktop-commander",
+    source:
+      description.source === "copilot-cli" ? "copilot-cli" : "desktop-commander",
     tool: description.tool,
     command: description.command,
     callId: description.callId,
@@ -327,7 +347,8 @@ export function createGatewayServer({
             emit({
               callId: description.callId,
               requestId: description.id ?? null,
-              ...correlation,
+              source: description.source,
+              ...description.correlation,
               workspacePath: description.workspacePath,
               tool: description.tool || description.method,
               method: description.method,
@@ -342,6 +363,7 @@ export function createGatewayServer({
               emit({
                 callId: description.callId,
                 requestId: description.id ?? null,
+                source: description.source,
                 ...description.correlation,
                 workspacePath: description.workspacePath,
                 tool: description.tool || description.method,
@@ -355,6 +377,7 @@ export function createGatewayServer({
               emit({
                 callId: description.callId,
                 requestId: null,
+                source: description.source,
                 ...description.correlation,
                 workspacePath: description.workspacePath,
                 tool: description.tool || description.method,
@@ -390,11 +413,11 @@ export function createGatewayServer({
           const description = requestDescription(
             message,
             `call-${++callSequence}`,
+            correlation,
           );
           if (!description) continue;
           const pendingDescription = {
             ...description,
-            correlation,
             startedAt: Date.now(),
           };
           if (description.id !== undefined && description.id !== null) {
@@ -405,7 +428,8 @@ export function createGatewayServer({
           emit({
             callId: description.callId,
             requestId: description.id ?? null,
-            ...correlation,
+            source: description.source,
+            ...description.correlation,
             workspacePath: description.workspacePath,
             tool: description.tool || description.method,
             method: description.method,
