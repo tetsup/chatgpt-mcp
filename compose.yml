@@ -3,8 +3,6 @@ services:
     image: ghcr.io/openai/tunnel-client:latest
     container_name: chatgpt-mcp-tunnel
     restart: unless-stopped
-    env_file:
-      - .env
     environment:
       MCP_SERVER_URL: "http://mcp-gateway:8080/mcp"
       MCP_STARTUP_WAIT_TIMEOUT: "60s"
@@ -26,15 +24,12 @@ services:
       - no-new-privileges:true
 
   linux-sandbox:
-    build: .
+    build: ./linux-sandbox
     container_name: chatgpt-linux-sandbox
     restart: unless-stopped
-    env_file:
-      - .env
     environment:
-      SUPERGATEWAY_API_KEY: ${SUPERGATEWAY_API_KEY}
       SANDBOX_METRICS_TOKEN: ${SUPERGATEWAY_API_KEY}
-      GH_TOKEN: ${GH_TOKEN}
+      GH_TOKEN: ${GH_TOKEN:-}
       HTTP_PROXY: http://egress-proxy:3128
       HTTPS_PROXY: http://egress-proxy:3128
       http_proxy: http://egress-proxy:3128
@@ -42,7 +37,7 @@ services:
     volumes:
       - ./workspace:/workspace:rw
       # Persist Desktop Commander config and runtime state outside the image.
-      - ./desktop-commander:/root/.claude-server-commander
+      - ./linux-sandbox/desktop-commander:/root/.claude-server-commander
     security_opt:
       - no-new-privileges:true
     init: true
@@ -87,6 +82,28 @@ services:
     networks:
       - mcp-internal
 
+  copilot-cli:
+    restart: unless-stopped
+    build:
+      context: .
+      dockerfile: copilot-cli/Dockerfile
+    environment:
+      SUPERGATEWAY_API_KEY: ${SUPERGATEWAY_API_KEY}
+      COPILOT_GITHUB_TOKEN: ${COPILOT_GITHUB_TOKEN:-}
+      MCP_GATEWAY_URL: http://mcp-gateway:8080/mcp
+      HTTP_PROXY: http://egress-proxy:3128
+      HTTPS_PROXY: http://egress-proxy:3128
+      http_proxy: http://egress-proxy:3128
+      https_proxy: http://egress-proxy:3128
+      NO_PROXY: mcp-gateway,localhost,127.0.0.1
+      no_proxy: mcp-gateway,localhost,127.0.0.1
+    depends_on:
+      - mcp-gateway
+    networks:
+      - mcp-internal
+    volumes:
+      - copilot-cli-home:/home/copilot
+
   command-center:
     build: ./command-center
     container_name: chatgpt-command-center
@@ -106,6 +123,9 @@ services:
     networks:
       - mcp-internal
       - public
+
+volumes:
+  copilot-cli-home:
 
 networks:
   mcp-internal:

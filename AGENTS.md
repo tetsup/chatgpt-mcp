@@ -29,3 +29,7 @@ Missing or malformed Trace IDs must not be placed in an arbitrary shared group. 
 - Panel 03 shows at most eight console text lines. Keep its content bottom-aligned; when the available panel height is insufficient, clip older lines at the top rather than changing the line count or making the tail area independently scrollable.
 - Panel 04 / Errors should size to its current error list and scroll internally when constrained. Panel 05 / Linux Sandbox should size to the natural height required by all telemetry elements; if the viewport is too short, its content may scroll within the panel.
 - Avoid a special flex-grow multiplier for panel 03. The equal-share layout and each panel's content-based cap determine the final height.
+
+## Container file layout
+
+Keep container-specific build files, entrypoints, runtime helpers, configuration templates, and their tests under that container directory (for example, `linux-sandbox/` and `copilot-cli/`). Compose services should pass only the environment variables they need through explicit `environment` entries; do not use `env_file`. Long-lived interactive tool containers should remain as Compose services with an idle command rather than being launched as one-off `run` containers.
