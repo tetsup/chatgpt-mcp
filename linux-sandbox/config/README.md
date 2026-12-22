@@ -1,6 +1,6 @@
 # Desktop Commander configuration
 
-`desktop-commander.json` is the version-controlled initial configuration.
+`config/desktop-commander.json` is the version-controlled initial configuration.
 
 At container startup, `init-desktop-commander-config` copies it to
 `/root/.claude-server-commander/config.json` only when that runtime file does

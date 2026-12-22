@@ -15,4 +15,4 @@ COPY copilot-cli/entrypoint.sh /usr/local/bin/copilot-entrypoint
 RUN chmod 0755 /usr/local/bin/copilot-entrypoint
 
 USER node
-ENTRYPOINT ["/usr/local/bin/copilot-entrypoint"]
+CMD ["sleep", "infinity"]
