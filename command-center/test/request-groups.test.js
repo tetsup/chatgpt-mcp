@@ -39,6 +39,27 @@ test("events without a valid Trace ID are not grouped", () => {
   );
 });
 
+test("groups Copilot turns and tool calls by their opaque correlation IDs", () => {
+  const groups = new TraceGroupStore();
+  const turnId = "turn_copilot_abc123";
+  const toolCallId = "toolu_copilot_xyz789";
+  const group = groups.getOrCreate(turnId, () => ({}), "copilot-cli");
+  assert.equal(groups.get(turnId), group);
+  const span = getOrCreateSpan(
+    group,
+    toolCallId,
+    () => ({ command: "search_repositories" }),
+    "copilot-cli",
+  );
+  assert.equal(span.spanId, toolCallId);
+  assert.equal(
+    getOrCreateSpan(group, toolCallId, () => ({}), "copilot-cli"),
+    span,
+  );
+  assert.equal(groups.getOrCreate(turnId, () => ({})), null);
+  assert.equal(getOrCreateSpan(group, toolCallId, () => ({})), null);
+});
+
 test("terminal status and latest event remain deterministic under reordering", () => {
   const events = [
     event("started", "2026-12-17T10:00:00Z"),
