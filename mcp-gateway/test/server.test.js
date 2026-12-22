@@ -460,6 +460,45 @@ test("uses Copilot turn and tool-call metadata for Command Center correlation", 
   assert.deepEqual(events.map((event) => event.status), ["started", "completed"]);
 });
 
+test("normalizes Copilot UUID correlation IDs to lowercase 32-character hex", async () => {
+  events.length = 0;
+  const request = {
+    jsonrpc: "2.0",
+    id: 74,
+    method: "tools/call",
+    params: {
+      name: "search_repositories",
+      arguments: {},
+      _meta: {
+        "com.github.copilot.turnId": "A1B2C3D4-E5F6-4789-ABCD-0123456789EF",
+        "com.github.copilot.toolCallId": "FEDCBA98-7654-4321-ABCD-EF0123456789",
+      },
+    },
+  };
+  const response = await fetch(`${baseUrl}/mcp`, {
+    method: "POST",
+    headers: {
+      authorization: "Bearer test-secret",
+      "content-type": "application/json",
+    },
+    body: JSON.stringify(request),
+  });
+  assert.equal(response.status, 200);
+  await response.json();
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(events.length, 2);
+  assert.ok(
+    events.every(
+      (event) => event.traceId === "a1b2c3d4e5f64789abcd0123456789ef",
+    ),
+  );
+  assert.ok(
+    events.every(
+      (event) => event.callId === "fedcba9876544321abcdef0123456789",
+    ),
+  );
+});
+
 test("marks JSON-RPC tool errors as failed", async () => {
   events.length = 0;
   const response = await fetch(`${baseUrl}/mcp`, {

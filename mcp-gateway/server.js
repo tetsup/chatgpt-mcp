@@ -110,17 +110,26 @@ function workspacePathOf(args) {
   return undefined;
 }
 
+function normalizeCopilotId(value) {
+  if (typeof value !== "string" || value.length === 0 || value.length > 120)
+    return undefined;
+  const uuid =
+    /^[\da-f]{8}-[\da-f]{4}-[\da-f]{4}-[\da-f]{4}-[\da-f]{12}$/i;
+  const compactUuid = /^[\da-f]{32}$/i;
+  if (uuid.test(value)) return value.replaceAll("-", "").toLowerCase();
+  if (compactUuid.test(value)) return value.toLowerCase();
+  return value;
+}
+
 function copilotCorrelation(message) {
   const metadata = message?.params?._meta;
-  const turnId = metadata?.["com.github.copilot.turnId"];
-  const toolCallId = metadata?.["com.github.copilot.toolCallId"];
-  const validId = (value) =>
-    typeof value === "string" && value.length > 0 && value.length <= 120;
-  if (!validId(turnId) && !validId(toolCallId)) return null;
+  const traceId = normalizeCopilotId(metadata?.["com.github.copilot.turnId"]);
+  const callId = normalizeCopilotId(metadata?.["com.github.copilot.toolCallId"]);
+  if (!traceId && !callId) return null;
   return {
     source: "copilot-cli",
-    traceId: validId(turnId) ? turnId : undefined,
-    callId: validId(toolCallId) ? toolCallId : undefined,
+    traceId,
+    callId,
   };
 }
 
