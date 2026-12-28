@@ -289,12 +289,16 @@ const server = http.createServer(async (req, res) => {
         throw new Error("event must be an object");
       if (!["mcp", "shell"].includes(event.type))
         throw new Error("unsupported event type");
+      const source =
+        typeof event.source === "string"
+          ? event.source.slice(0, 80)
+          : "unknown";
+      const isCopilot = source === "copilot-cli";
+      const validCopilotId = (value) =>
+        typeof value === "string" && value.length > 0 && value.length <= 120;
       const normalized = {
         type: event.type,
-        source:
-          typeof event.source === "string"
-            ? event.source.slice(0, 80)
-            : "unknown",
+        source,
         tool:
           typeof event.tool === "string" ? event.tool.slice(0, 120) : undefined,
         command:
@@ -334,8 +338,11 @@ const server = http.createServer(async (req, res) => {
             : undefined,
         traceId:
           typeof event.traceId === "string" &&
-          /^[\da-f]{32}$/i.test(event.traceId)
-            ? event.traceId.toLowerCase()
+          (/^[\da-f]{32}$/i.test(event.traceId) ||
+            (isCopilot && validCopilotId(event.traceId)))
+            ? /^[\da-f]{32}$/i.test(event.traceId)
+              ? event.traceId.toLowerCase()
+              : event.traceId
             : undefined,
         spanId:
           typeof event.spanId === "string" &&

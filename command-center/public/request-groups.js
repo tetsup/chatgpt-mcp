@@ -164,12 +164,21 @@ const isLaterEvent = (candidate, current) => {
     : candidateTime > currentTime;
 };
 
+export const correlationKey = (value) =>
+  /^[\da-f]{32}$/i.test(value) || /^[\da-f]{16}$/i.test(value)
+    ? value.toLowerCase()
+    : value;
+
 export class TraceGroupStore {
   #groups = new Map();
-  getOrCreate(traceId, create) {
-    if (typeof traceId !== "string" || !/^[\da-f]{32}$/i.test(traceId))
+  getOrCreate(traceId, create, source) {
+    if (
+      typeof traceId !== "string" ||
+      (!/^[\da-f]{32}$/i.test(traceId) &&
+        !(source === "copilot-cli" && traceId.length > 0 && traceId.length <= 120))
+    )
       return null;
-    const key = traceId.toLowerCase();
+    const key = correlationKey(traceId);
     let group = this.#groups.get(key);
     if (!group) {
       group = {
@@ -191,7 +200,7 @@ export class TraceGroupStore {
   }
   get(traceId) {
     return typeof traceId === "string"
-      ? this.#groups.get(traceId.toLowerCase()) || null
+      ? this.#groups.get(correlationKey(traceId)) || null
       : null;
   }
   values() {
@@ -199,9 +208,14 @@ export class TraceGroupStore {
   }
 }
 
-export function getOrCreateSpan(traceGroup, spanId, create) {
-  if (typeof spanId !== "string" || !/^[\da-f]{16}$/i.test(spanId)) return null;
-  const key = spanId.toLowerCase();
+export function getOrCreateSpan(traceGroup, spanId, create, source) {
+  if (
+    typeof spanId !== "string" ||
+    (!/^[\da-f]{16}$/i.test(spanId) &&
+      !(source === "copilot-cli" && spanId.length > 0 && spanId.length <= 120))
+  )
+    return null;
+  const key = correlationKey(spanId);
   let span = traceGroup.spans.get(key);
   if (!span) {
     span = {
