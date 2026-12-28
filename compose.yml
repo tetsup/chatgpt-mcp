@@ -11,6 +11,8 @@ services:
       HEALTH_LISTEN_ADDR: "0.0.0.0:8081"
       MCP_EXTRA_HEADERS: "Authorization: Bearer ${SUPERGATEWAY_API_KEY}"
       MCP_DISCOVERY_EXTRA_HEADERS: "Authorization: Bearer ${SUPERGATEWAY_API_KEY}"
+      CONTROL_PLANE_TUNNEL_ID: ${CONTROL_PLANE_TUNNEL_ID}
+      CONTROL_PLANE_API_KEY: ${CONTROL_PLANE_API_KEY}
     ports:
       - "127.0.0.1:8081:8081"
     depends_on:
@@ -28,6 +30,7 @@ services:
     container_name: chatgpt-linux-sandbox
     restart: unless-stopped
     environment:
+      SUPERGATEWAY_API_KEY: "${SUPERGATEWAY_API_KEY}"
       SANDBOX_METRICS_TOKEN: ${SUPERGATEWAY_API_KEY}
       GH_TOKEN: ${GH_TOKEN:-}
       HTTP_PROXY: http://egress-proxy:3128
