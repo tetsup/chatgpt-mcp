@@ -201,6 +201,37 @@ test("preserves validated session, trace, and span correlation metadata", async 
   controller.abort();
 });
 
+test("preserves Copilot opaque turn and tool-call identifiers", async () => {
+  const before = await (await fetch(`${baseUrl}/api/status`)).json();
+  const controller = new AbortController();
+  const stream = await fetch(`${baseUrl}/api/events`, {
+    headers: { "last-event-id": String(before.eventsReceived) },
+    signal: controller.signal,
+  });
+  const reader = stream.body.getReader();
+  await reader.read();
+  const response = await fetch(`${baseUrl}/api/events`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({
+      type: "mcp",
+      source: "copilot-cli",
+      traceId: "turn_copilot_abc123",
+      callId: "toolu_copilot_xyz789",
+      method: "tools/call",
+      tool: "search_repositories",
+      status: "started",
+    }),
+  });
+  assert.equal(response.status, 202);
+  const frame = new TextDecoder().decode((await reader.read()).value);
+  assert.match(frame, /"source":"copilot-cli"/);
+  assert.match(frame, /"traceId":"turn_copilot_abc123"/);
+  assert.doesNotMatch(frame, /"spanId":"toolu_copilot_xyz789"/);
+  assert.match(frame, /"callId":"toolu_copilot_xyz789"/);
+  controller.abort();
+});
+
 test("rejects unsupported event types", async () => {
   const response = await fetch(`${baseUrl}/api/events`, {
     method: "POST",

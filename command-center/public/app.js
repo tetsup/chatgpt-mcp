@@ -7,6 +7,7 @@ import {
   traceCounts,
   isMainOperationFailed,
   isTraceActive,
+  correlationKey,
 } from "./request-groups.js";
 
 const mcp = document.querySelector("#mcp-log");
@@ -383,8 +384,8 @@ const getTraceGroup = (event) => {
     metadata.append(traceIdLabel, countStrip);
     trigger.append(indicator, summary, metadata);
     const created = {
-      key: event.traceId.toLowerCase(),
-      traceId: event.traceId.toLowerCase(),
+      key: correlationKey(event.traceId),
+      traceId: correlationKey(event.traceId),
       row,
       trigger,
       timeRange,
@@ -408,7 +409,7 @@ const getTraceGroup = (event) => {
     mcp.querySelector(":scope > .muted")?.remove();
     mcp.prepend(row);
     return created;
-  });
+  }, event.source);
   if (!group.row.isConnected) {
     mcpEventRows.add(group.row);
     mcp.querySelector(":scope > .muted")?.remove();
@@ -416,8 +417,11 @@ const getTraceGroup = (event) => {
   }
   return group;
 };
+const spanIdentity = (event) =>
+  event.spanId || (event.source === "copilot-cli" ? event.callId : undefined);
 const getSpanGroup = (trace, event) => {
-  const existing = trace.spans.get(event.spanId.toLowerCase());
+  const spanIdValue = spanIdentity(event);
+  const existing = trace.spans.get(correlationKey(spanIdValue));
   if (existing) return existing;
   const row = document.createElement("article");
   row.className = "span-row";
@@ -433,7 +437,7 @@ const getSpanGroup = (trace, event) => {
   const id = document.createElement("strong");
   id.className = "span-command";
   id.textContent = event.command || event.tool || event.method || "MCP request";
-  id.title = event.command || event.tool || event.method || event.spanId;
+  id.title = event.command || event.tool || event.method || spanIdValue;
   const state = document.createElement("span");
   state.className = "span-state";
   heading.append(id, state);
@@ -447,13 +451,13 @@ const getSpanGroup = (trace, event) => {
     trigger.setAttribute("aria-expanded", String(expanded));
   });
   row.append(trigger, output);
-  return getOrCreateSpan(trace, event.spanId, () => ({
+  return getOrCreateSpan(trace, spanIdValue, () => ({
     row,
     trigger,
     state,
     meta,
     command: event.command || "",
-  }));
+  }), event.source);
 };
 const updateSpanSummary = (span, event) => {
   applySpanEvent(span, event);
@@ -511,7 +515,7 @@ const drainConsoleQueue = async () => {
   consoleDraining = false;
 };
 const appendLiveConsole = (event) => {
-  if (!event.traceId || !event.spanId || !event.command) return;
+  if (!event.traceId || !spanIdentity(event) || !event.command) return;
   const common = {
     sessionId: event.sessionId || "",
   };
@@ -536,8 +540,9 @@ const appendTraceEvent = (event) => {
   applyTraceEvent(trace, event);
   if (
     isMainCommandEvent(event) &&
-    event.spanId &&
-    /^[\da-f]{16}$/i.test(event.spanId)
+    spanIdentity(event) &&
+    (/^[\da-f]{16}$/i.test(event.spanId || "") ||
+      event.source === "copilot-cli")
   ) {
     const span = getSpanGroup(trace, event);
     appendDetailEvent(span.row, event);
@@ -551,7 +556,7 @@ const appendTraceEvent = (event) => {
   if (!trace.row.hidden) mcp.querySelector(".empty-events")?.remove();
 };
 const appendShell = (event) => {
-  if (event.traceId && event.spanId && event.command) appendLiveConsole(event);
+  if (event.traceId && spanIdentity(event) && event.command) appendLiveConsole(event);
   appendTraceEvent(event);
 };
 const appendMcp = (event) => appendTraceEvent(event);

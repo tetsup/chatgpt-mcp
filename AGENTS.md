@@ -11,6 +11,7 @@ The Gateway captures correlation metadata from each authenticated inbound HTTP r
 - JSON-RPC request IDs can be reused across calls and are not sufficient as a unique grouping key. `Mcp-Session-Id` is distinct from `x-openai-session`.
 
 Missing or malformed Trace IDs must not be placed in an arbitrary shared group. The activity list contains only events carrying a valid Trace ID. Keep the captured session, trace, and span metadata on both lifecycle and process-output events so the UI can correlate them without reconstructing identity from JSON-RPC IDs.
+Copilot CLI MCP requests provide correlation identifiers in `message.params._meta`: `com.github.copilot.turnId` is the turn-level Trace ID, and `com.github.copilot.toolCallId` is the actionable call identity. Normalize UUID-form values (hyphenated or compact) to lowercase 32-character hexadecimal IDs at the Gateway boundary; preserve non-UUID opaque values unchanged. Carry the normalized values as `traceId` and `callId` respectively and mark the event source as `copilot-cli`. Do not reinterpret `toolCallId` as a W3C Span ID; the Command Center may use it as the per-call child key when rendering the Spans panel. Accept opaque IDs only for events explicitly marked as Copilot CLI, while retaining W3C validation for ordinary trace/span IDs.
 
 ## Command Center display behavior
 
@@ -29,3 +30,7 @@ Missing or malformed Trace IDs must not be placed in an arbitrary shared group. 
 - Panel 03 shows at most eight console text lines. Keep its content bottom-aligned; when the available panel height is insufficient, clip older lines at the top rather than changing the line count or making the tail area independently scrollable.
 - Panel 04 / Errors should size to its current error list and scroll internally when constrained. Panel 05 / Linux Sandbox should size to the natural height required by all telemetry elements; if the viewport is too short, its content may scroll within the panel.
 - Avoid a special flex-grow multiplier for panel 03. The equal-share layout and each panel's content-based cap determine the final height.
+
+## Container file layout
+
+Keep container-specific build files, entrypoints, runtime helpers, configuration templates, and their tests under that container directory (for example, `linux-sandbox/` and `copilot-cli/`). Compose services should pass only the environment variables they need through explicit `environment` entries; do not use `env_file`. Long-lived interactive tool containers should remain as Compose services with an idle command rather than being launched as one-off `run` containers.
