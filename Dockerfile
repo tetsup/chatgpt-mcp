@@ -75,6 +75,7 @@ RUN mise use --global \
 RUN npm install -g supergateway
 
 COPY sandbox-metrics.js /usr/src/app/sandbox-metrics.js
+COPY sandbox-memory.js /usr/src/app/sandbox-memory.js
 COPY config/desktop-commander.json /usr/src/app/config/desktop-commander.json
 COPY scripts/init-desktop-commander-config.sh /usr/local/bin/init-desktop-commander-config
 COPY docker-entrypoint.sh /usr/local/bin/docker-entrypoint.sh

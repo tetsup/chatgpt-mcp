@@ -118,6 +118,8 @@ async function refreshSandbox() {
           ? metrics.cpuLimitCores
           : null,
         memoryBytes: safeInteger(metrics.memoryBytes),
+        memoryUsedBytes: safeInteger(metrics.memoryUsedBytes),
+        memoryCacheBytes: safeInteger(metrics.memoryCacheBytes),
         memoryLimitBytes: safeInteger(metrics.memoryLimitBytes),
         processCount: safeInteger(metrics.processCount),
         processLimit: safeInteger(metrics.processLimit),
