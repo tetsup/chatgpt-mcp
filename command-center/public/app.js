@@ -74,6 +74,8 @@ const timestampOf = (value) => {
   });
   return `${datePart} ${timeOf(value)}.${String(date.getMilliseconds()).padStart(3, "0")}`;
 };
+const formatGigabytes = (bytes) =>
+  Number.isFinite(bytes) ? (bytes / 1024 ** 3).toFixed(2) : "--";
 const formatBytes = (bytes) => {
   if (!Number.isFinite(bytes)) return "--";
   const units = ["B", "KB", "MB", "GB"];
@@ -709,19 +711,41 @@ const refreshSandbox = async () => {
       document.querySelector("#cpu-bar").style.width = "0%";
       document.querySelector("#cpu-bar").className = "";
     }
+    const memoryUsedBytes = Number.isFinite(metrics.memoryUsedBytes)
+      ? metrics.memoryUsedBytes
+      : metrics.memoryBytes;
+    const memoryCacheBytes = Number.isFinite(metrics.memoryCacheBytes)
+      ? metrics.memoryCacheBytes
+      : null;
     const memoryPercent =
-      metrics.memoryLimitBytes > 0
-        ? (metrics.memoryBytes / metrics.memoryLimitBytes) * 100
+      Number.isFinite(memoryUsedBytes) && metrics.memoryLimitBytes > 0
+        ? (memoryUsedBytes / metrics.memoryLimitBytes) * 100
         : null;
-    document.querySelector("#memory-label").textContent =
+    const memoryUsedWidth =
       memoryPercent === null
-        ? formatBytes(metrics.memoryBytes)
-        : `${formatBytes(metrics.memoryBytes)} / ${formatBytes(metrics.memoryLimitBytes)} · ${memoryPercent.toFixed(1)}%`;
-    document.querySelector("#memory-bar").style.width =
-      memoryPercent === null ? "0%" : `${Math.min(100, memoryPercent)}%`;
+        ? 0
+        : Math.min(100, (memoryUsedBytes / metrics.memoryLimitBytes) * 100);
+    const memoryCacheWidth =
+      metrics.memoryLimitBytes > 0
+        ? Math.min(
+            100 - memoryUsedWidth,
+            ((memoryCacheBytes ?? 0) / metrics.memoryLimitBytes) * 100,
+          )
+        : 0;
+    document.querySelector("#memory-label").textContent =
+      `${formatGigabytes(memoryUsedBytes)} GB used · ${formatGigabytes(memoryCacheBytes)} GB cache` +
+      (memoryPercent === null
+        ? ""
+        : ` / ${formatGigabytes(metrics.memoryLimitBytes)} GB · ${memoryPercent.toFixed(1)}%`);
+    document.querySelector("#memory-bar").style.width = `${memoryUsedWidth}%`;
+    document.querySelector("#memory-cache-bar").style.width =
+      `${memoryCacheWidth}%`;
+    document.querySelector("#memory-cache-bar").style.left =
+      `${memoryUsedWidth}%`;
     const memorySeverity =
       memoryPercent >= 95 ? "critical" : memoryPercent >= 80 ? "warning" : "";
     document.querySelector("#memory-bar").className = memorySeverity;
+    document.querySelector("#memory-cache-bar").className = memorySeverity;
     document.querySelector("#memory-label").className = memorySeverity;
     document.querySelector("#processes").textContent =
       metrics.processLimit === null

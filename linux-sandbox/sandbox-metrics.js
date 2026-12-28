@@ -2,12 +2,15 @@ import http from "node:http";
 import os from "node:os";
 import { readFile } from "node:fs/promises";
 import { timingSafeEqual } from "node:crypto";
+import { parseMemoryStat, splitMemoryUsage } from "./sandbox-memory.js";
 
 const port = Number(process.env.SANDBOX_METRICS_PORT || 8081);
-const token = process.env.SANDBOX_METRICS_TOKEN || process.env.SUPERGATEWAY_API_KEY;
+const token =
+  process.env.SANDBOX_METRICS_TOKEN || process.env.SUPERGATEWAY_API_KEY;
 
 function authorized(header) {
-  if (!token || typeof header !== "string" || !header.startsWith("Bearer ")) return false;
+  if (!token || typeof header !== "string" || !header.startsWith("Bearer "))
+    return false;
   const actual = Buffer.from(header.slice(7));
   const expected = Buffer.from(token);
   return actual.length === expected.length && timingSafeEqual(actual, expected);
@@ -22,10 +25,24 @@ async function readNumber(path) {
   }
 }
 
+async function readMemoryCache() {
+  try {
+    return parseMemoryStat(
+      await readFile("/sys/fs/cgroup/memory.stat", "utf8"),
+    );
+  } catch {
+    return null;
+  }
+}
+
 async function readCpu() {
   try {
-    const values = Object.fromEntries((await readFile("/sys/fs/cgroup/cpu.stat", "utf8"))
-      .trim().split("\n").map((line) => line.split(/\s+/)));
+    const values = Object.fromEntries(
+      (await readFile("/sys/fs/cgroup/cpu.stat", "utf8"))
+        .trim()
+        .split("\n")
+        .map((line) => line.split(/\s+/)),
+    );
     return Number(values.usage_usec) || null;
   } catch {
     return null;
@@ -34,7 +51,9 @@ async function readCpu() {
 
 async function readCpuLimit() {
   try {
-    const [quota, period] = (await readFile("/sys/fs/cgroup/cpu.max", "utf8")).trim().split(/\s+/);
+    const [quota, period] = (await readFile("/sys/fs/cgroup/cpu.max", "utf8"))
+      .trim()
+      .split(/\s+/);
     if (quota === "max") return os.availableParallelism?.() || os.cpus().length;
     return Number(quota) / Number(period);
   } catch {
@@ -43,15 +62,24 @@ async function readCpuLimit() {
 }
 
 async function snapshot() {
-  const [memoryBytes, memoryLimitBytes, processCount, processLimit, cpuUsageMicros, cpuLimitCores] =
-    await Promise.all([
-      readNumber("/sys/fs/cgroup/memory.current"),
-      readNumber("/sys/fs/cgroup/memory.max"),
-      readNumber("/sys/fs/cgroup/pids.current"),
-      readNumber("/sys/fs/cgroup/pids.max"),
-      readCpu(),
-      readCpuLimit(),
-    ]);
+  const [
+    memoryBytes,
+    memoryCacheBytes,
+    memoryLimitBytes,
+    processCount,
+    processLimit,
+    cpuUsageMicros,
+    cpuLimitCores,
+  ] = await Promise.all([
+    readNumber("/sys/fs/cgroup/memory.current"),
+    readMemoryCache(),
+    readNumber("/sys/fs/cgroup/memory.max"),
+    readNumber("/sys/fs/cgroup/pids.current"),
+    readNumber("/sys/fs/cgroup/pids.max"),
+    readCpu(),
+    readCpuLimit(),
+  ]);
+  const memory = splitMemoryUsage(memoryBytes, memoryCacheBytes);
   return {
     hostname: os.hostname(),
     platform: `${os.platform()} ${os.arch()}`,
@@ -59,6 +87,7 @@ async function snapshot() {
     cpuUsageMicros,
     cpuLimitCores,
     memoryBytes,
+    ...memory,
     memoryLimitBytes,
     processCount,
     processLimit,
@@ -77,12 +106,18 @@ const server = http.createServer(async (req, res) => {
     return;
   }
   if (!authorized(req.headers.authorization)) {
-    res.writeHead(401, { "content-type": "application/json", "www-authenticate": "Bearer" });
+    res.writeHead(401, {
+      "content-type": "application/json",
+      "www-authenticate": "Bearer",
+    });
     res.end(JSON.stringify({ error: "unauthorized" }));
     return;
   }
   try {
-    res.writeHead(200, { "content-type": "application/json", "cache-control": "no-store" });
+    res.writeHead(200, {
+      "content-type": "application/json",
+      "cache-control": "no-store",
+    });
     res.end(JSON.stringify(await snapshot()));
   } catch {
     res.writeHead(503, { "content-type": "application/json" });
@@ -90,4 +125,6 @@ const server = http.createServer(async (req, res) => {
   }
 });
 
-server.listen(port, "0.0.0.0", () => console.log(`Sandbox metrics listening on :${port}`));
+server.listen(port, "0.0.0.0", () =>
+  console.log(`Sandbox metrics listening on :${port}`),
+);

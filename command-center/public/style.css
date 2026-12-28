@@ -240,12 +240,16 @@ time {
   text-align: right;
 }
 .meter {
+  position: relative;
   height: 5px;
   background: #1a303d;
   border-radius: 9px;
   overflow: hidden;
 }
 .meter i {
+  position: absolute;
+  top: 0;
+  left: 0;
   display: block;
   width: 0;
   height: 100%;
@@ -367,6 +371,29 @@ footer b {
 }
 #memory-bar {
   background: var(--cyan);
+  box-shadow: 0 0 8px var(--cyan);
+}
+#memory-cache-bar {
+  opacity: 0.4;
+  box-shadow: none;
+}
+#memory-bar.warning,
+#memory-cache-bar.warning {
+  background: var(--amber);
+  box-shadow: 0 0 8px var(--amber);
+}
+#memory-cache-bar.warning {
+  opacity: 0.4;
+  box-shadow: none;
+}
+#memory-bar.critical,
+#memory-cache-bar.critical {
+  background: var(--red);
+  box-shadow: 0 0 8px var(--red);
+}
+#memory-cache-bar.critical {
+  opacity: 0.4;
+  box-shadow: none;
 }
 @media (max-width: 650px) {
   .line {
@@ -1526,7 +1553,6 @@ footer b {
 .event-row.failed.active .event-state {
   color: var(--red);
 }
-
 
 /* Keep Trace and Span rows readable; show execution state at the left edge. */
 .event-row,
